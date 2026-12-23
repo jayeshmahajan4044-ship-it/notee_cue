@@ -9,7 +9,7 @@ const STOP_WORDS = new Set([
   'you', 'we', 'our', 'will', 'please', 'have', 'has', 'had', 'from',
 ]);
 
-export function tokenizeWithFeatures(text) {
+export function tokenizeWithFeatures(text, { useCharNgrams = true } = {}) {
   const raw = String(text || '');
   const lower = raw.toLowerCase();
   const words = lower
@@ -22,6 +22,17 @@ export function tokenizeWithFeatures(text) {
   // Add word bigrams for stronger phrase discrimination
   for (let i = 0; i < words.length - 1; i++) {
     tokens.push(`${words[i]}_${words[i + 1]}`);
+  }
+
+  // Add character 4-grams for morphological generalization on unseen words
+  if (useCharNgrams) {
+    for (const w of words) {
+      if (w.length >= 5 && !/^\d+$/.test(w)) {
+        for (let i = 0; i <= w.length - 4; i++) {
+          tokens.push(`c4_${w.slice(i, i + 4)}`);
+        }
+      }
+    }
   }
 
   // Structural meta-features (generalizes across unseen numbers/names)
@@ -70,7 +81,25 @@ export function tokenizeWithFeatures(text) {
   if (/\b(?:bookmyshow|ticketmaster|showtime|screen\s*\d|audi\s*\d|stadium|concert|festival|wristband)\b/i.test(raw)) {
     tokens.push('__META_EVENT__');
   }
-  if (/\bcancel|cancellation|refund|cashback|wallet|terms|conditions|gst|helpline|support|redbuddy|wkhtmltopdf|adobe\b/i.test(raw)) {
+  if (/\b(?:prescription|clinic|hospital|patient|diagnosis|hemoglobin|blood|tablet|mg\b|ml\b|dental|optometry|discharge|vaccination)\b/i.test(raw)) {
+    tokens.push('__META_MEDICAL__');
+  }
+  if (/\b(?:agreement|nda|landlord|tenant|offer\s*letter|ctc|insurance|policy\s*(?:no|#)|warranty|service\s*tag|jurisdiction|governing\s*law)\b/i.test(raw)) {
+    tokens.push('__META_LEGAL__');
+  }
+  if (/\b(?:admit\s*card|hall\s*ticket|roll\s*no|semester|university|college|exam|gate\s*20\d\d|ielts|nptel|viva|assignment|moodle)\b/i.test(raw)) {
+    tokens.push('__META_ACADEMIC__');
+  }
+  if (/\b(?:awb|tracking\s*(?:id|no)?|shipment|courier|dispatched|out\s*for\s*delivery|bluedart|delhivery|fedex|speed\s*post|arriving)\b/i.test(raw)) {
+    tokens.push('__META_SHIPPING__');
+  }
+  if (/\b(?:savings\s*account|fixed\s*deposit|utr|neft|imps|rtgs|folio|sip|mutual\s*fund|itr|loan\s*emi|available\s*balance)\b/i.test(raw)) {
+    tokens.push('__META_BANKING__');
+  }
+  if (/\b(?:memo|resume|cv|wi-?fi|ssid|pass\s*key|service\s*reminder|passport|locker)\b/i.test(raw)) {
+    tokens.push('__META_GENERAL__');
+  }
+  if (/\bcancel|cancellation|refund|cashback|wallet|terms|conditions|gst|helpline|support|redbuddy|wkhtmltopdf|adobe|do\s+not\s+share|thank\s+you\s+for|visit\s+again|unsubscribe|jurisdiction\b/i.test(raw)) {
     tokens.push('__META_NOISE_KW__');
   }
 
@@ -78,8 +107,9 @@ export function tokenizeWithFeatures(text) {
 }
 
 export class NaiveBayesClassifier {
-  constructor(alpha = 0.5) {
+  constructor(alpha = 0.5, { useCharNgrams = true } = {}) {
     this.alpha = alpha;
+    this.useCharNgrams = useCharNgrams;
     this.classCounts = {};
     this.tokenCounts = {};
     this.totalTokensPerClass = {};
@@ -100,7 +130,7 @@ export class NaiveBayesClassifier {
         this.tokenCounts[label] = {};
         this.totalTokensPerClass[label] = 0;
       }
-      const tokens = tokenizeWithFeatures(text);
+      const tokens = tokenizeWithFeatures(text, { useCharNgrams: this.useCharNgrams });
       for (const tok of tokens) {
         this.vocab.add(tok);
         this.tokenCounts[label][tok] = (this.tokenCounts[label][tok] || 0) + 1;
@@ -110,7 +140,7 @@ export class NaiveBayesClassifier {
   }
 
   predict(text) {
-    const tokens = tokenizeWithFeatures(text);
+    const tokens = tokenizeWithFeatures(text, { useCharNgrams: this.useCharNgrams });
     const vocabSize = Math.max(1, this.vocab.size);
     const classes = Object.keys(this.classCounts);
     if (classes.length === 0) {
@@ -121,7 +151,8 @@ export class NaiveBayesClassifier {
     let maxLog = -Infinity;
 
     for (const cls of classes) {
-      let logP = Math.log(this.classCounts[cls] / this.totalDocs);
+      // Uniform class prior prevents sample-count imbalance bias
+      let logP = 0;
       const denom = this.totalTokensPerClass[cls] + this.alpha * vocabSize;
       const counts = this.tokenCounts[cls];
 
@@ -159,6 +190,7 @@ export class NaiveBayesClassifier {
   toJSON() {
     return {
       alpha: this.alpha,
+      useCharNgrams: this.useCharNgrams,
       classCounts: this.classCounts,
       tokenCounts: this.tokenCounts,
       totalTokensPerClass: this.totalTokensPerClass,
@@ -168,7 +200,9 @@ export class NaiveBayesClassifier {
   }
 
   static fromJSON(data) {
-    const clf = new NaiveBayesClassifier(data.alpha ?? 0.5);
+    const clf = new NaiveBayesClassifier(data.alpha ?? 0.5, {
+      useCharNgrams: data.useCharNgrams ?? true,
+    });
     clf.classCounts = data.classCounts || {};
     clf.tokenCounts = data.tokenCounts || {};
     clf.totalTokensPerClass = data.totalTokensPerClass || {};

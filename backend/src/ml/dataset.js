@@ -530,8 +530,24 @@ export const DOC_TRAINING_DATA = [
     label: 'medical',
     text: 'Discharge Summary Jehangir Hospital Admission 10 Dec Discharge 12 Dec Follow-up OPD Room 14 Next Visit 19 Dec 11:00 AM',
   },
+  {
+    label: 'medical',
+    text: 'Prescription Card Dr. Kulkarni Cardiologist Tab Telma 40mg 1 daily morning BP Checkup after 14 days Clinic MG Road',
+  },
+  {
+    label: 'medical',
+    text: 'MRI Scan Report Ruby Hall Diagnostics Brain MRI Normal Study Referring Physician Dr. Deshmukh Report ID RHD4410',
+  },
+  {
+    label: 'medical',
+    text: 'Pediatric Vaccination Schedule Baby Aarav MMR Dose Due 15 Jan 2027 10:00 AM Cloudnine Hospital',
+  },
+  {
+    label: 'medical',
+    text: 'Physiotherapy Rehab Plan OrthoCare Clinic Knee Strengthening 3 sessions/week Slot 05:00 PM Therapist Neha',
+  },
 
-  // ======================== LEGAL / CONTRACTS (6 samples) ========================
+  // ======================== LEGAL / CONTRACTS (10 samples) ========================
   {
     label: 'legal',
     text: 'RESIDENTIAL RENTAL AGREEMENT Landlord Ramesh Patil Tenant Jayesh Flat 402 Monthly Rent Rs 16500 Security Deposit Rs 40000 Effective Date 01 Jan 2027 Lock-in 6 Months',
@@ -556,8 +572,24 @@ export const DOC_TRAINING_DATA = [
     label: 'legal',
     text: 'VEHICLE INSURANCE CERTIFICATE Bajaj Allianz Policy #BA-992014 Vehicle MH12XY9081 IDV Rs 650000 Valid Till 14 Feb 2027',
   },
+  {
+    label: 'legal',
+    text: 'SERVICE LEVEL AGREEMENT SLA Cloud Hosting Uptime 99.9% Notice Period 30 Days Governing Law India Contract #SLA-2026-11',
+  },
+  {
+    label: 'legal',
+    text: 'LIFE INSURANCE PREMIUM RECEIPT LIC Policy No 901827364 Sum Assured Rs 1000000 Next Renewal 10 Feb 2027',
+  },
+  {
+    label: 'legal',
+    text: 'FREELANCE CONSULTING CONTRACT Client Apex Labs Scope Mobile App Delivery Milestone 20 Jan 2027 IP Assignment Clause',
+  },
+  {
+    label: 'legal',
+    text: 'EXTENDED WARRANTY CERTIFICATE AppleCare+ MacBook Pro Serial C02ZN1234 Coverage Ends 12 Aug 2028',
+  },
 
-  // ======================== ACADEMIC / EXAMS (6 samples) ========================
+  // ======================== ACADEMIC / EXAMS (10 samples) ========================
   {
     label: 'academic',
     text: 'University Semester Exam Admit Card Roll No CS2026042 Subject Distributed Systems Exam Date 05/01/2027 09:30 AM Venue Main Hall Room 302',
@@ -582,8 +614,24 @@ export const DOC_TRAINING_DATA = [
     label: 'academic',
     text: 'Final Year Viva Schedule Team 04 Project Notee Cue Date 12 Jan 2027 11:00 AM Lab 3B Guide Prof. Kulkarni',
   },
+  {
+    label: 'academic',
+    text: 'Semester Marksheet Pune University SGPA 9.14 Seat No S190441223 Result Pass Distinction',
+  },
+  {
+    label: 'academic',
+    text: 'Practical Exam Timetable Computer Networks Batch B2 Date 03 Jan 2027 02:00 PM Lab 401',
+  },
+  {
+    label: 'academic',
+    text: 'Scholarship Application Receipt MahaDBT Application ID 2627PUNE881920 Status Approved Institute Verification',
+  },
+  {
+    label: 'academic',
+    text: 'Workshop Registration AI & Embedded Systems IIT Bombay Techfest Pass #TF26-9910 Auditorium 10:00 AM',
+  },
 
-  // ======================== SHIPPING / LOGISTICS (6 samples) ========================
+  // ======================== SHIPPING / LOGISTICS (10 samples) ========================
   {
     label: 'shipping',
     text: 'BlueDart Shipment Tracking AWB 77120938102 Status Out for Delivery Expected Today by 07:00 PM Destination Kothrud Pune',
@@ -608,8 +656,24 @@ export const DOC_TRAINING_DATA = [
     label: 'shipping',
     text: 'India Post Speed Post Tracking EM491029384IN Dispatched from Mumbai GPO 22 Dec 2026',
   },
+  {
+    label: 'shipping',
+    text: 'DHL Express Waybill 5510293847 Customs Cleared Delivery Scheduled 27 Dec 2026 03:00 PM',
+  },
+  {
+    label: 'shipping',
+    text: 'DTDC Courier Consignment No D88192034 Out for Delivery Pune Wakad Hub Contact Courier',
+  },
+  {
+    label: 'shipping',
+    text: 'Ecom Express Shipment AWB EE771920384 Arriving Today PIN Code 411014 Cash on Delivery Rs 499',
+  },
+  {
+    label: 'shipping',
+    text: 'Robu.in Electronics Order Shipped Order #RB991204 OLED Display Module Tracking BlueDart 881920312',
+  },
 
-  // ======================== BANKING / FINANCE (6 samples) ========================
+  // ======================== BANKING / FINANCE (10 samples) ========================
   {
     label: 'banking',
     text: 'SBI Savings Account Statement Account XXXX4912 Available Balance Rs 48250.50 Last Transaction UPI Debit Rs 630.00 on 23 Dec 2026',
@@ -633,6 +697,22 @@ export const DOC_TRAINING_DATA = [
   {
     label: 'banking',
     text: 'Loan EMI Schedule Car Loan Account LN882910 EMI Amount Rs 14850 Auto-Debit Date 07 Jan 2027',
+  },
+  {
+    label: 'banking',
+    text: 'IMPS Transaction Receipt Ref No 635719283746 Amount Rs 8500 Transferred to Savings Account XXXX1102',
+  },
+  {
+    label: 'banking',
+    text: 'PPF Account Passbook Summary Account 30192837461 Current Balance Rs 245000 Interest Credited 7.1%',
+  },
+  {
+    label: 'banking',
+    text: 'Zerodha Demat Holding Statement Client ID ZN4412 Portfolio Value Rs 184500 Unrealized P&L +14.2%',
+  },
+  {
+    label: 'banking',
+    text: 'UPI AutoPay Mandate Approved Mandate ID UPI99182736 Max Limit Rs 2000 Monthly',
   },
 ];
 
@@ -671,6 +751,15 @@ export const LINE_SALIENCE_DATA = [
   { label: 'salient', text: 'Mumbai Central to New Delhi' },
   { label: 'salient', text: 'Gate A14 Seat 18F' },
   { label: 'salient', text: 'Confirmation Code HM92KX41' },
+  { label: 'salient', text: 'Roll No CS2026042 Exam Date 05/01/2027 09:30 AM' },
+  { label: 'salient', text: 'AWB 77120938102 Expected Delivery Today 07:00 PM' },
+  { label: 'salient', text: 'Tab Augmentin 625mg 1 tab twice daily for 5 days' },
+  { label: 'salient', text: 'Monthly Rent Rs 16500 Effective Date 01 Jan 2027' },
+  { label: 'salient', text: 'Policy No 2918-4401-8821 Expiry Date 31 Mar 2027' },
+  { label: 'salient', text: 'Available Balance Rs 48250.50 Account XXXX4912' },
+  { label: 'salient', text: 'Joining Date 15 Jan 2027 CTC Rs 850000' },
+  { label: 'salient', text: 'DEL to BOM 08:15 AM' },
+  { label: 'salient', text: 'Pune to Mumbai Departure 06:15 AM' },
 
   // NOISE LINES across all domains
   { label: 'noise', text: 'Cancellation policy' },

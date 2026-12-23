@@ -114,16 +114,16 @@ export function trainModels() {
   const docValMetrics = evaluateClassifier(evalDocClf, docSplit.val);
   const docTestMetrics = evaluateClassifier(evalDocClf, docSplit.test);
 
-  const evalSalClf = new NaiveBayesClassifier(bestAlpha);
+  const evalSalClf = new NaiveBayesClassifier(bestAlpha, { useCharNgrams: false });
   evalSalClf.train(salSplit.train);
   const salValMetrics = evaluateClassifier(evalSalClf, salSplit.val);
   const salTestMetrics = evaluateClassifier(evalSalClf, salSplit.test);
 
   // 2. Fit final production models on full verified corpus
-  const docClassifier = new NaiveBayesClassifier(bestAlpha);
+  const docClassifier = new NaiveBayesClassifier(bestAlpha, { useCharNgrams: true });
   docClassifier.train(DOC_TRAINING_DATA);
 
-  const salienceClassifier = new NaiveBayesClassifier(bestAlpha);
+  const salienceClassifier = new NaiveBayesClassifier(bestAlpha, { useCharNgrams: false });
   salienceClassifier.train(LINE_SALIENCE_DATA);
 
   return {
