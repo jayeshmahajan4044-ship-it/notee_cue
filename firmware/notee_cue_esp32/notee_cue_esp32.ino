@@ -26,12 +26,21 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <U8g2lib.h>
-#include <WiFi.h>
 #include <time.h>
 #include "types.h"
 #include <Preferences.h>
 #include <sys/time.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
+
+// Set to 1 (and select Tools -> Partition Scheme -> Huge APP) to enable Wi-Fi NTP sync.
+// Kept 0 by default so BLE + all modes fit comfortably in the default 1.25MB partition.
+#define ENABLE_WIFI_NTP 0
+#if ENABLE_WIFI_NTP
+#include <WiFi.h>
 #include <esp_sntp.h>
+#endif
 
 // ============================================================================
 // PIN & HARDWARE CONFIGURATION
@@ -68,7 +77,7 @@ static void serviceOled() {
     u8g2.setBusClock(100000);
     u8g2.setI2CAddress(OLED_I2C_ADDR * 2);
     u8g2.begin();
-    Wire.begin(SDA_PIN, SCL_PIN, 400000);
+    Wire.begin(SDA_PIN, SCL_PIN, 100000);
     oledReady = true;
     Serial.println("OLED responding at 0x3C");
   } else {
@@ -84,7 +93,7 @@ AppMode currentMode = MODE_PET;
 unsigned long modeToastUntil = 0;
 
 // ============================================================================
-// BUTTON HANDLER (Debounce + Single / Double / Long Press)
+// BUTTON HANDLER (Smooth Debounce + Adaptive Double-Tap + Long Press)
 // ============================================================================
 struct ButtonState {
   bool lastRaw = HIGH;
@@ -92,13 +101,16 @@ struct ButtonState {
   unsigned long lastDebounceTime = 0;
   unsigned long pressStartTime = 0;
   unsigned long lastReleaseTime = 0;
+  unsigned long secondTapGap = 0;
   uint8_t clickCount = 0;
   bool longPressFired = false;
+  unsigned long adaptiveDoubleClickMs = 380;
 } btn;
 
-const unsigned long DEBOUNCE_MS     = 30;
-const unsigned long DOUBLE_CLICK_MS = 400;
-const unsigned long LONG_PRESS_MS   = 700;
+const unsigned long DEBOUNCE_MS          = 15;
+const unsigned long MIN_DOUBLE_CLICK_MS  = 240;
+const unsigned long MAX_DOUBLE_CLICK_MS  = 560;
+const unsigned long LONG_PRESS_MS        = 650;
 
 ButtonEvent pollButton() {
   unsigned long now = millis();
@@ -116,12 +128,20 @@ ButtonEvent pollButton() {
       if (btn.stableState == LOW) {
         btn.pressStartTime = now;
         btn.longPressFired = false;
+        if (btn.clickCount == 1) {
+          btn.secondTapGap = now - btn.lastReleaseTime;
+        }
       } else {
         if (!btn.longPressFired) {
           btn.clickCount++;
           btn.lastReleaseTime = now;
           if (btn.clickCount >= 2) {
             btn.clickCount = 0;
+            // Adapt double-tap window to this user's natural tapping speed
+            unsigned long target = (unsigned long)(btn.secondTapGap * 1.45f) + 60;
+            if (target < MIN_DOUBLE_CLICK_MS) target = MIN_DOUBLE_CLICK_MS;
+            if (target > MAX_DOUBLE_CLICK_MS) target = MAX_DOUBLE_CLICK_MS;
+            btn.adaptiveDoubleClickMs = (btn.adaptiveDoubleClickMs * 3 + target) / 4;
             return BTN_DOUBLE_CLICK;
           }
         }
@@ -138,7 +158,7 @@ ButtonEvent pollButton() {
   }
 
   if (btn.clickCount == 1 && btn.stableState == HIGH &&
-      (now - btn.lastReleaseTime) > DOUBLE_CLICK_MS) {
+      (now - btn.lastReleaseTime) > btn.adaptiveDoubleClickMs) {
     btn.clickCount = 0;
     return BTN_SINGLE_CLICK;
   }
@@ -182,14 +202,17 @@ void initFallbackClock() {
 }
 
 void startNtpSync() {
+#if ENABLE_WIFI_NTP
   if (strlen(WIFI_SSID) == 0) return;
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   wifiConnecting = true;
   wifiStartMs = millis();
+#endif
 }
 
 void updateNtpSync() {
+#if ENABLE_WIFI_NTP
   if (!wifiConnecting) {
     if (WiFi.status() == WL_CONNECTED && sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) ntpSynced = true;
     return;
@@ -203,6 +226,7 @@ void updateNtpSync() {
     WiFi.mode(WIFI_OFF);
     wifiConnecting = false;
   }
+#endif
 }
 
 // ============================================================================
@@ -1197,19 +1221,13 @@ bool flippedScreen = false;
 unsigned long lastActivityMs = 0;
 bool isDimmed = false;
 
-bool autoDimEnabled = true;
+bool autoDimEnabled = false;
 
 void wakeDisplay() {
   lastActivityMs = millis();
-  if (isDimmed) {
-    isDimmed = false;
-    if (oledReady) {
-      u8g2.setPowerSave(0);
-      u8g2.sendF("ca", 0xD9, 0xF1);
-      u8g2.sendF("ca", 0xDB, 0x35);
-      u8g2.setContrast(255);
-    }
-  } else if (oledReady) {
+  isDimmed = false;
+  if (oledReady) {
+    u8g2.setPowerSave(0);
     u8g2.setContrast(255);
   }
 }
@@ -1220,10 +1238,7 @@ void updateAutoDim() {
   if (!isDimmed && (millis() - lastActivityMs > timeoutMs)) {
     isDimmed = true;
     if (oledReady) {
-      // Keep OLED readable at ultra-low power/brightness instead of turning off
-      u8g2.setContrast(0);
-      u8g2.sendF("ca", 0xD9, 0x11);
-      u8g2.sendF("ca", 0xDB, 0x00);
+      u8g2.setContrast(20);
     }
   }
 }
@@ -1269,18 +1284,172 @@ void renderModeToast() {
 // ============================================================================
 // POCKETPAL GLANCE CARDS (FLASH PERSISTENCE + SERIAL SYNC)
 // ============================================================================
+#define MAX_CARDS 8
 Preferences storage;
 bool storageReady = false;
 bool pocketHome = false;
 uint8_t cardIndex = 0;
+uint8_t cardCount = 2;
 char pocketHeader[17] = "NOTEE GLANCE";
-char cards[3][22] = {"WAITING FOR SYNC", "OPEN NOTEE APP", ""};
+char deckTitle[22] = "";
+bool hasDeckTitle = false;
+char cards[MAX_CARDS][22] = {"WAITING FOR SYNC", "OPEN NOTEE APP", "", "", "", "", "", ""};
+
+#define NOTEE_BLE_SERVICE_UUID "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
+#define NOTEE_BLE_CHAR_UUID    "beb5483e-36e1-4688-b7f5-ea07361b26a8"
+
+#define BLE_QUEUE_SIZE 6
+static char bleQueue[BLE_QUEUE_SIZE][210] = {};
+static volatile uint8_t bleHead = 0;
+static volatile uint8_t bleTail = 0;
+
+void saveDeckToNvs() {
+  if (!storageReady) return;
+  storage.putString("deckTitle", deckTitle);
+  storage.putUChar("cardCount", cardCount);
+  storage.putBytes("cards", cards, sizeof(cards));
+}
+
+void processCommandLine(const char* line, bool bad) {
+  if (!bad && (strcmp(line, "DIM:ON") == 0 || strcmp(line, "DIM:OFF") == 0)) {
+    autoDimEnabled = (strcmp(line, "DIM:ON") == 0);
+    if (storageReady) storage.putBool("autodim", autoDimEnabled);
+    wakeDisplay();
+    Serial.println("SAVED");
+    return;
+  }
+  if (!bad && strncmp(line, "HDR:", 4) == 0 && strlen(line + 4) > 0 && strlen(line + 4) < sizeof(pocketHeader)) {
+    strncpy(pocketHeader, line + 4, sizeof(pocketHeader) - 1);
+    pocketHeader[sizeof(pocketHeader) - 1] = 0;
+    if (storageReady) storage.putString("header", pocketHeader);
+    wakeDisplay();
+    Serial.println("SAVED");
+    return;
+  }
+  if (!bad && strncmp(line, "DECK:", 5) == 0) {
+    const char* p = line + 5;
+    char nextTitle[22] = {};
+    unsigned tcol = 0;
+    while (*p && *p != '|') {
+      if (tcol < 21) nextTitle[tcol++] = *p;
+      ++p;
+    }
+    if (*p == '|') ++p;
+
+    char nextCards[MAX_CARDS][22] = {};
+    uint8_t nextCount = 0;
+    unsigned col = 0;
+    while (*p && nextCount < MAX_CARDS) {
+      if (*p == '|') {
+        if (col > 0) {
+          ++nextCount;
+          col = 0;
+        }
+      } else if (col < 21) {
+        nextCards[nextCount][col++] = *p;
+      }
+      ++p;
+    }
+    if (col > 0 && nextCount < MAX_CARDS) {
+      ++nextCount;
+    }
+
+    if (nextCount == 0 && strlen(nextTitle) == 0) {
+      Serial.println("ERROR: empty deck");
+      return;
+    }
+    strncpy(deckTitle, nextTitle, sizeof(deckTitle) - 1);
+    deckTitle[sizeof(deckTitle) - 1] = 0;
+    hasDeckTitle = strlen(deckTitle) > 0;
+    cardCount = nextCount;
+    memcpy(cards, nextCards, sizeof(cards));
+    saveDeckToNvs();
+    pocketHome = true;
+    cardIndex = 0;
+    wakeDisplay();
+    Serial.println("SAVED");
+    return;
+  }
+
+  char next[MAX_CARDS][22] = {};
+  unsigned row = 0, col = 0;
+  size_t len = strlen(line);
+  for (size_t i = 0; !bad && i < len; ++i) {
+    if (line[i] == '|') {
+      if (row >= 2) bad = true;
+      else { ++row; col = 0; }
+    } else if (col >= 21) bad = true;
+    else next[row][col++] = line[i];
+  }
+  if (!bad && row == 2 && strlen(next[0]) > 0) {
+    deckTitle[0] = 0;
+    hasDeckTitle = false;
+    uint8_t cnt = 0;
+    for (int r = 0; r < 3; ++r) {
+      if (strlen(next[r]) > 0) cnt = r + 1;
+    }
+    cardCount = cnt;
+    memcpy(cards, next, sizeof(cards));
+    saveDeckToNvs();
+    pocketHome = true;
+    cardIndex = 0;
+    wakeDisplay();
+    Serial.println("SAVED");
+  } else {
+    Serial.println("ERROR: send 3 ASCII lines (0-21 chars each, card 1 required) separated by |");
+  }
+}
+
+class NoteeBleServerCallbacks : public BLEServerCallbacks {
+  void onDisconnect(BLEServer* pServer) override {
+    BLEDevice::startAdvertising();
+  }
+};
+
+class NoteeBleCharCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* pCharacteristic) override {
+    String val = pCharacteristic->getValue();
+    if (val.length() == 0) return;
+    uint8_t nextHead = (bleHead + 1) % BLE_QUEUE_SIZE;
+    if (nextHead == bleTail) return; // queue full
+    size_t n = min((size_t)val.length(), (size_t)209);
+    size_t j = 0;
+    for (size_t i = 0; i < n; ++i) {
+      char c = val[i];
+      if (c == '\r' || c == '\n') continue;
+      if (c >= 32 && c <= 126) bleQueue[bleHead][j++] = c;
+    }
+    bleQueue[bleHead][j] = 0;
+    if (j > 0) bleHead = nextHead;
+  }
+};
+
+void initNoteeBle() {
+  BLEDevice::init("Notee Cue");
+  BLEServer* pServer = BLEDevice::createServer();
+  pServer->setCallbacks(new NoteeBleServerCallbacks());
+  BLEService* pService = pServer->createService(NOTEE_BLE_SERVICE_UUID);
+  BLECharacteristic* pChar = pService->createCharacteristic(
+    NOTEE_BLE_CHAR_UUID,
+    BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE
+  );
+  pChar->setCallbacks(new NoteeBleCharCallbacks());
+  pService->start();
+  BLEAdvertising* pAdvertising = BLEDevice::getAdvertising();
+  pAdvertising->addServiceUUID(NOTEE_BLE_SERVICE_UUID);
+  pAdvertising->setScanResponse(true);
+  BLEDevice::startAdvertising();
+}
 
 void receiveCards() {
-  static char line[66];
+  while (bleTail != bleHead) {
+    processCommandLine(bleQueue[bleTail], false);
+    bleTail = (bleTail + 1) % BLE_QUEUE_SIZE;
+  }
+  static char line[210];
   static unsigned len = 0;
   static bool bad = false;
-  for (int budget = 96; budget && Serial.available(); --budget) {
+  for (int budget = 220; budget && Serial.available(); --budget) {
     int c = Serial.read();
     if (c == '\r') continue;
     if (c != '\n') {
@@ -1289,42 +1458,7 @@ void receiveCards() {
       continue;
     }
     line[len] = 0;
-    if (!bad && (strcmp(line, "DIM:ON") == 0 || strcmp(line, "DIM:OFF") == 0)) {
-      autoDimEnabled = (strcmp(line, "DIM:ON") == 0);
-      if (storageReady) storage.putBool("autodim", autoDimEnabled);
-      wakeDisplay();
-      Serial.println("SAVED");
-      len = 0;
-      bad = false;
-      continue;
-    }
-    if (!bad && strncmp(line, "HDR:", 4) == 0 && strlen(line + 4) > 0 && strlen(line + 4) < sizeof(pocketHeader)) {
-      strncpy(pocketHeader, line + 4, sizeof(pocketHeader) - 1);
-      pocketHeader[sizeof(pocketHeader) - 1] = 0;
-      if (storageReady) storage.putString("header", pocketHeader);
-      wakeDisplay();
-      Serial.println("SAVED");
-      len = 0;
-      bad = false;
-      continue;
-    }
-    char next[3][22] = {};
-    unsigned row = 0, col = 0;
-    for (unsigned i = 0; !bad && i < len; ++i) {
-      if (line[i] == '|') {
-        if (row == 2) bad = true;
-        else { ++row; col = 0; }
-      } else if (col >= 21) bad = true;
-      else next[row][col++] = line[i];
-    }
-    if (!bad && row == 2 && strlen(next[0]) > 0 && storageReady &&
-        storage.putBytes("cards", next, sizeof(next)) == sizeof(next)) {
-      memcpy(cards, next, sizeof(cards));
-      pocketHome = true;
-      cardIndex = 0;
-      wakeDisplay();
-      Serial.println("SAVED");
-    } else Serial.println("ERROR: send 3 ASCII lines (0-21 chars each, card 1 required) separated by |");
+    processCommandLine(line, bad);
     len = 0;
     bad = false;
   }
@@ -1345,18 +1479,41 @@ void renderPocket() {
   }
   u8g2.drawHLine(2, 12, 124);
 
-  for (int offset = 0; offset < 3; ++offset) {
-    unsigned index = (cardIndex + offset) % 3;
-    int y = 26 + offset * 13;
+  if (hasDeckTitle) {
+    // Fixed deck title at top, followed by up to 2 cycling items
     u8g2.setFont(u8g2_font_6x10_tr);
-    if (offset == 0) {
-      u8g2.setDrawColor(1);
-      u8g2.drawRBox(1, y - 10, 126, 12, 2);
-      u8g2.setDrawColor(0);
-      u8g2.drawStr(4, y - 1, cards[index]);
-      u8g2.setDrawColor(1);
-    } else {
-      u8g2.drawStr(4, y, cards[index]);
+    u8g2.drawStr(4, 24, deckTitle);
+    u8g2.drawHLine(4, 26, 120);
+
+    uint8_t visible = min((uint8_t)2, cardCount);
+    for (uint8_t offset = 0; offset < visible; ++offset) {
+      uint8_t idx = (cardIndex + offset) % cardCount;
+      int y = 39 + offset * 13;
+      if (offset == 0) {
+        u8g2.setDrawColor(1);
+        u8g2.drawRBox(1, y - 10, 126, 12, 2);
+        u8g2.setDrawColor(0);
+        u8g2.drawStr(4, y - 1, cards[idx]);
+        u8g2.setDrawColor(1);
+      } else {
+        u8g2.drawStr(4, y, cards[idx]);
+      }
+    }
+  } else if (cardCount > 0) {
+    uint8_t visible = min((uint8_t)3, cardCount);
+    for (uint8_t offset = 0; offset < visible; ++offset) {
+      uint8_t idx = (cardIndex + offset) % cardCount;
+      int y = 26 + offset * 13;
+      u8g2.setFont(u8g2_font_6x10_tr);
+      if (offset == 0) {
+        u8g2.setDrawColor(1);
+        u8g2.drawRBox(1, y - 10, 126, 12, 2);
+        u8g2.setDrawColor(0);
+        u8g2.drawStr(4, y - 1, cards[idx]);
+        u8g2.setDrawColor(1);
+      } else {
+        u8g2.drawStr(4, y, cards[idx]);
+      }
     }
   }
   u8g2.setFont(u8g2_font_5x7_tr);
@@ -1433,20 +1590,28 @@ void setup() {
   Serial.begin(115200);
   storageReady = storage.begin("pocketpal", false);
   if (storageReady) {
-    autoDimEnabled = storage.getBool("autodim", true);
+    autoDimEnabled = storage.getBool("autodim", false);
     String savedHdr = storage.getString("header", "NOTEE GLANCE");
     strncpy(pocketHeader, savedHdr.c_str(), sizeof(pocketHeader) - 1);
     pocketHeader[sizeof(pocketHeader) - 1] = 0;
-  }
-  if (storageReady && storage.getBytesLength("cards") == sizeof(cards)) {
-    storage.getBytes("cards", cards, sizeof(cards));
-    for (auto &row : cards) row[21] = 0;
+    String savedDeck = storage.getString("deckTitle", "");
+    strncpy(deckTitle, savedDeck.c_str(), sizeof(deckTitle) - 1);
+    deckTitle[sizeof(deckTitle) - 1] = 0;
+    hasDeckTitle = strlen(deckTitle) > 0;
+    uint8_t savedCount = storage.getUChar("cardCount", 0);
+    if (savedCount > 0 && savedCount <= MAX_CARDS &&
+        storage.getBytesLength("cards") == sizeof(cards)) {
+      cardCount = savedCount;
+      storage.getBytes("cards", cards, sizeof(cards));
+      for (auto &row : cards) row[21] = 0;
+    }
   }
   pinMode(BTN_PIN, INPUT_PULLUP);
   randomSeed(esp_random());
 
   serviceOled();
   playNoteeBootAnimation();
+  initNoteeBle();
 
   initFallbackClock();
   startNtpSync();
@@ -1476,7 +1641,10 @@ void loop() {
   }
 
   if (pocketHome) {
-    if (ev == BTN_SINGLE_CLICK || ev == BTN_DOUBLE_CLICK) cardIndex = (cardIndex + 1) % 3;
+    if (ev == BTN_SINGLE_CLICK || ev == BTN_DOUBLE_CLICK) {
+      uint8_t mod = cardCount > 0 ? cardCount : 1;
+      cardIndex = (cardIndex + 1) % mod;
+    }
     if (ev == BTN_LONG_PRESS) {
       pocketHome = false;
       currentMode = MODE_PET;

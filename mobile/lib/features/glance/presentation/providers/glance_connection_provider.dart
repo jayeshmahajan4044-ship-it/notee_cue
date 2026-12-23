@@ -30,13 +30,14 @@ class GlanceConnectionProvider extends ChangeNotifier {
     'UPLOAD A TICKET',
   ];
   String _headerTitle = 'NOTEE GLANCE';
+  String _pinnedDeckTitle = '';
   String? _lastSentHeader;
   String? _focusTaskTitle;
   String? _urgencyReason;
   String? _statusMessage;
   bool _isError = false;
   bool _isSyncing = false;
-  bool _autoDimIdle = true;
+  bool _autoDimIdle = false;
   String? _lastSyncedPayload;
 
   bool get isSupported => _serialClient.isSupported;
@@ -44,6 +45,7 @@ class GlanceConnectionProvider extends ChangeNotifier {
   bool get isSyncing => _isSyncing;
   bool get autoDimIdle => _autoDimIdle;
   String get headerTitle => _headerTitle;
+  String get pinnedDeckTitle => _pinnedDeckTitle;
   String? get unsupportedReason => _serialClient.unsupportedReason;
   List<String> get currentCards => _currentCards;
   String? get focusTaskTitle => _focusTaskTitle;
@@ -140,6 +142,7 @@ class GlanceConnectionProvider extends ChangeNotifier {
     final result = await _extractor.extractSmartQueue(_lastTasks);
 
     _headerTitle = 'NOTEE GLANCE';
+    _pinnedDeckTitle = '';
     _currentCards = result.cards;
     _focusTaskTitle = result.focusTaskTitle;
     _urgencyReason = result.urgencyReason;
@@ -152,6 +155,7 @@ class GlanceConnectionProvider extends ChangeNotifier {
   Future<void> focusTask(TaskModel task) async {
     final result = await _extractor.extract(task);
     _headerTitle = 'NOTEE GLANCE';
+    _pinnedDeckTitle = '';
     _currentCards = result.cards;
     _focusTaskTitle = task.title;
     _urgencyReason = result.urgencyReason;
@@ -162,21 +166,44 @@ class GlanceConnectionProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> pushCustomCards(
-    List<String> cards, {
-    String? title,
-    String? reason,
-    String header = 'CUE DECK',
+  Future<void> pushCueDeck({
+    required String title,
+    required List<String> items,
   }) async {
-    _headerTitle = header;
-    _currentCards = List<String>.unmodifiable(cards);
-    _focusTaskTitle = title;
-    _urgencyReason = reason;
+    _headerTitle = 'CUE DECK';
+    _pinnedDeckTitle = sanitizeGlanceCard(title);
+    _currentCards = List<String>.unmodifiable(items);
+    _focusTaskTitle = title.trim().isEmpty ? 'Cue Deck' : title.trim();
+    _urgencyReason = '${items.length} ${items.length == 1 ? 'item' : 'items'}';
     notifyListeners();
 
     if (isConnected) {
-      await _pushCards(_currentCards, force: true);
+      await _pushDeck(_pinnedDeckTitle, _currentCards);
     }
+  }
+
+  Future<void> _pushDeck(String pinnedTitle, List<String> items) async {
+    _isSyncing = true;
+    _isError = false;
+    notifyListeners();
+
+    if (_lastSentHeader != _headerTitle) {
+      await _serialClient.sendCommand('HDR:$_headerTitle');
+      _lastSentHeader = _headerTitle;
+    }
+
+    final payload = 'DECK:$pinnedTitle|${items.join('|')}';
+    final res = await _serialClient.sendCommand(payload);
+    _isSyncing = false;
+    if (res.success) {
+      _lastSyncedPayload = payload;
+      _statusMessage = 'Connected • Live Sync Active';
+      _isError = false;
+    } else {
+      _statusMessage = res.message;
+      _isError = true;
+    }
+    notifyListeners();
   }
 
   Future<void> _pushCards(List<String> cards, {bool force = false}) async {

@@ -6,6 +6,7 @@ class PocketPalOledPreview extends StatelessWidget {
     super.key,
     required this.cards,
     this.headerTitle = 'NOTEE GLANCE',
+    this.pinnedTitle = '',
     this.cardIndex = 0,
     this.onTap,
     this.isBlinking = false,
@@ -13,6 +14,7 @@ class PocketPalOledPreview extends StatelessWidget {
 
   final List<String> cards;
   final String headerTitle;
+  final String pinnedTitle;
   final int cardIndex;
   final VoidCallback? onTap;
   final bool isBlinking;
@@ -81,12 +83,41 @@ class PocketPalOledPreview extends StatelessWidget {
               const SizedBox(height: 4),
               Container(height: 1, color: _oledDimPixel),
               const Spacer(),
-              for (var offset = 0; offset < 3; offset++) ...[
-                _OledCardRow(
-                  text: _cardAt((cardIndex + offset) % 3),
-                  highlighted: offset == 0,
+              if (pinnedTitle.trim().isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Text(
+                    pinnedTitle.trim(),
+                    maxLines: 1,
+                    overflow: TextOverflow.clip,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.7,
+                      color: _oledPixel,
+                      height: 1.1,
+                    ),
+                  ),
                 ),
-                if (offset < 2) const SizedBox(height: 3),
+                Container(height: 1, color: _oledDimPixel),
+                const SizedBox(height: 3),
+                for (var offset = 0; offset < (cards.length < 2 ? cards.length : 2); offset++) ...[
+                  _OledCardRow(
+                    text: _cardAt((cardIndex + offset) % cards.length),
+                    highlighted: offset == 0,
+                  ),
+                  if (offset == 0 && cards.length > 1) const SizedBox(height: 3),
+                ],
+              ] else ...[
+                for (var offset = 0; offset < (cards.length < 3 ? cards.length : 3); offset++) ...[
+                  _OledCardRow(
+                    text: _cardAt((cardIndex + offset) % cards.length),
+                    highlighted: offset == 0,
+                  ),
+                  if (offset < (cards.length < 3 ? cards.length : 3) - 1)
+                    const SizedBox(height: 3),
+                ],
               ],
               const Spacer(),
               const Text(

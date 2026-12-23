@@ -7,7 +7,6 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/theme_provider.dart';
 import '../../../../core/widgets/notee_card.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
-import '../../../glance/data/services/glance_settings_store.dart';
 import '../../../glance/presentation/providers/glance_connection_provider.dart';
 import '../../../tasks/presentation/providers/task_provider.dart';
 
@@ -210,167 +209,45 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
-class _GlanceSettingsCard extends StatefulWidget {
-  @override
-  State<_GlanceSettingsCard> createState() => _GlanceSettingsCardState();
-}
-
-class _GlanceSettingsCardState extends State<_GlanceSettingsCard> {
-  final _store = GlanceSettingsStore();
-  bool _hasKey = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final key = await _store.getSavedGeminiApiKey();
-    if (mounted) {
-      setState(() => _hasKey = key != null && key.isNotEmpty);
-    }
-  }
-
-  Future<void> _editApiKey() async {
-    final existing = await _store.getSavedGeminiApiKey() ?? '';
-    if (!mounted) return;
-    final controller = TextEditingController(text: existing);
-
-    final saved = await showDialog<String?>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Gemini AI Key (Optional)'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Optional: Add a Gemini API key to summarize long notes with AI. '
-              'Notee Glance always works 100% offline without a key.',
-            ),
-            const SizedBox(height: AppSpacing.s12),
-            TextField(
-              controller: controller,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Gemini API Key',
-                hintText: 'AIza...',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          if (existing.isNotEmpty)
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(''),
-              style: TextButton.styleFrom(
-                foregroundColor: ctx.noteeColors.error,
-              ),
-              child: const Text('Clear'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(null),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-
-    controller.dispose();
-    if (saved != null) {
-      await _store.saveGeminiApiKey(saved);
-      await _load();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              saved.trim().isEmpty
-                  ? 'Gemini API key cleared (using offline extractor)'
-                  : 'Gemini API key saved for Notee Glance',
-            ),
-          ),
-        );
-      }
-    }
-  }
-
+class _GlanceSettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.noteeColors;
     final glance = context.watch<GlanceConnectionProvider?>();
-    final autoDim = glance?.autoDimIdle ?? true;
+    final autoDim = glance?.autoDimIdle ?? false;
 
     return NoteeCard(
       padding: EdgeInsets.zero,
-      child: Column(
-        children: [
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s16,
-              vertical: AppSpacing.s4,
-            ),
-            secondary: Icon(
-              LucideIcons.moonStar,
-              size: 20,
-              color: colors.primaryText,
-            ),
-            title: Text(
-              'Dim screen when idle',
-              style: context.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            subtitle: Text(
-              glance != null && !glance.isConnected
-                  ? (autoDim
-                      ? 'On (connect device in Notee Glance to apply)'
-                      : 'Off (connect device in Notee Glance to apply)')
-                  : (autoDim
-                      ? 'Dims device display after 15s of inactivity'
-                      : 'Keeps device display at full brightness'),
-              style: context.textTheme.bodySmall,
-            ),
-            value: autoDim,
-            activeTrackColor: colors.primaryAccent,
-            activeThumbColor: colors.onPrimaryAccent,
-            onChanged: glance?.setAutoDimIdle,
+      child: SwitchListTile(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s16,
+          vertical: AppSpacing.s4,
+        ),
+        secondary: Icon(
+          LucideIcons.moonStar,
+          size: 20,
+          color: colors.primaryText,
+        ),
+        title: Text(
+          'Dim screen when idle',
+          style: context.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w600,
           ),
-          const Divider(),
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s16,
-              vertical: AppSpacing.s4,
-            ),
-            leading: Icon(
-              LucideIcons.sparkles,
-              size: 20,
-              color: colors.primaryText,
-            ),
-            title: Text(
-              'AI Summarization Key',
-              style: context.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            subtitle: Text(
-              _hasKey
-                  ? 'Gemini key saved (falls back to offline if unreachable)'
-                  : 'Using 100% offline smart extractor',
-              style: context.textTheme.bodySmall,
-            ),
-            trailing: Icon(
-              LucideIcons.chevronRight,
-              size: 18,
-              color: colors.secondaryText,
-            ),
-            onTap: _editApiKey,
-          ),
-        ],
+        ),
+        subtitle: Text(
+          glance != null && !glance.isConnected
+              ? (autoDim
+                  ? 'On (connect device in Notee Glance to apply)'
+                  : 'Off (connect device in Notee Glance to apply)')
+              : (autoDim
+                  ? 'Dims device display after 15s of inactivity'
+                  : 'Keeps device display at full brightness'),
+          style: context.textTheme.bodySmall,
+        ),
+        value: autoDim,
+        activeTrackColor: colors.primaryAccent,
+        activeThumbColor: colors.onPrimaryAccent,
+        onChanged: glance?.setAutoDimIdle,
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -254,7 +255,7 @@ void main() {
       expect(find.text('CARD TWO'), findsOneWidget);
     });
 
-    testWidgets('Glance modal shows clean display and unsupported message', (
+    testWidgets('Glance modal shows clean display without USB banner', (
       tester,
     ) async {
       final task = _makeTask(
@@ -290,7 +291,7 @@ void main() {
 
       expect(find.text('Notee Glance'), findsOneWidget);
       expect(find.text('NOTEE GLANCE'), findsOneWidget);
-      expect(find.text('Web Serial unsupported in Safari.'), findsOneWidget);
+      expect(find.text('Web Serial unsupported in Safari.'), findsNothing);
     });
 
     testWidgets('Glance modal connects once and auto-syncs tasks', (
@@ -382,7 +383,7 @@ PNR: RB992811
       expect(shortened.length <= 21, isTrue);
     });
 
-    test('CueDeckData puts deck name first and leaves unused slots blank', () {
+    test('CueDeckData supports up to 8 items and optional empty title', () {
       const deck = CueDeckData(
         title: 'Groceries',
         items: [
@@ -394,14 +395,112 @@ PNR: RB992811
       );
       expect(
         deck.toGlanceCards(),
-        ['GROCERIES', 'ESPRESSO BEANS', 'SOURDOUGH BREAD'],
+        ['ESPRESSO BEANS', 'SOURDOUGH BREAD', 'OAT YOGURT'],
       );
 
-      const oneItemDeck = CueDeckData(
-        title: 'Shopping & Steps',
+      const noTitleDeck = CueDeckData(
         items: [CueDeckItem(id: '1', text: 'Milk')],
       );
-      expect(oneItemDeck.toGlanceCards(), ['SHOPPING & STEPS', 'MILK', '']);
+      expect(noTitleDeck.title, '');
+      expect(noTitleDeck.toGlanceCards(), ['MILK']);
+    });
+
+    test('extracts compressed FlateDecode PDF ticket with multiline labels', () {
+      const pdfContentStream = '''
+BT
+(IndiGo Flight 6E 234 DEL-BOM) Tj
+(PNR) Tj
+(XY9988) Tj
+(Gate) Tj
+(B12) Tj
+(Seat) Tj
+(14A) Tj
+(14:30) Tj
+ET
+''';
+      final compressed = const ZLibEncoder().encode(
+        latin1.encode(pdfContentStream),
+      );
+      final pdfBytes = <int>[
+        ...latin1.encode('%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n'),
+        ...compressed,
+        ...latin1.encode('\nendstream\nendobj\n%%EOF'),
+      ];
+      final doc = PickedDocument(
+        name: 'boarding_pass.pdf',
+        bytes: Uint8List.fromList(pdfBytes),
+        mimeType: 'pdf',
+      );
+      final analysis = DocumentAnalyzer.analyze(doc);
+      expect(analysis.readableTextFound, isTrue);
+      expect(analysis.category, 'Flight');
+      _expectValidPocketPalCards(analysis.glanceCards);
+      expect(analysis.glanceCards.join(' '), contains('6E234'));
+      expect(analysis.glanceCards.join(' '), contains('B12'));
+      expect(analysis.glanceCards.join(' '), contains('XY9988'));
+    });
+
+    test('filters CIDFont garbled bytes and decodes UTF-16BE PDF hex text', () {
+      const pdfContent = '''
+%PDF-1.4
+BT
+(\xFE\xFF\x00P\x00N\x00R\x00:\x00 \x00A\x00B\x001\x002\x003\x004) Tj
+(\xC3\xA4\xC2\xB5\x8F\x9A\x81) Tj
+<FEFF0046006C0069006700680074002000410049003200300032> Tj
+ET
+''';
+      final doc = PickedDocument(
+        name: 'ticket.pdf',
+        bytes: Uint8List.fromList(latin1.encode(pdfContent)),
+        mimeType: 'pdf',
+      );
+      final analysis = DocumentAnalyzer.analyze(doc);
+      expect(analysis.readableTextFound, isTrue);
+      expect(analysis.suggestedDescription, contains('PNR: AB1234'));
+      expect(analysis.suggestedDescription, contains('Flight AI202'));
+      expect(analysis.suggestedDescription, isNot(contains('\xC3')));
+    });
+
+    test('decodes wkhtmltopdf CIDFont ToUnicode CMap and ignores metadata', () {
+      const cmapStream = '''
+begincmap
+2 beginbfchar
+<0003> <0020>
+<0004> <003A>
+endbfchar
+2 beginbfrange
+<0010> <0019> <0030>
+<0020> <0039> <0041>
+endbfrange
+endcmap
+''';
+      // Encode "PNR: 124688" using glyph IDs: P=002F, N=002D, R=0031, :=0004, ' '=0003, 1=0011, 2=0012, 4=0014, 6=0016, 8=0018
+      // And "BUS" = 0021, 0034, 0032
+      const contentStream = '''
+BT
+<0021003400320003002F002D003100040003001100120014001600180018> Tj
+ET
+''';
+      final encCmap = const ZLibEncoder().encode(latin1.encode(cmapStream));
+      final encContent = const ZLibEncoder().encode(latin1.encode(contentStream));
+      final pdfBytes = <int>[
+        ...latin1.encode('%PDF-1.4\n(Adobe) (UCS) (wkhtmltopdf 0.12.6) (D:20261223085204Z)\nstream\n'),
+        ...encCmap,
+        ...latin1.encode('\nendstream\nstream\n'),
+        ...encContent,
+        ...latin1.encode('\nendstream\n%%EOF'),
+      ];
+      final doc = PickedDocument(
+        name: 'ticket.pdf',
+        bytes: Uint8List.fromList(pdfBytes),
+        mimeType: 'pdf',
+      );
+      final analysis = DocumentAnalyzer.analyze(doc);
+      expect(analysis.readableTextFound, isTrue);
+      expect(analysis.category, 'Bus');
+      expect(analysis.suggestedDescription, contains('BUS PNR: 124688'));
+      expect(analysis.suggestedDescription, isNot(contains('wkhtmltopdf')));
+      expect(analysis.suggestedDescription, isNot(contains('Adobe')));
     });
   });
 }

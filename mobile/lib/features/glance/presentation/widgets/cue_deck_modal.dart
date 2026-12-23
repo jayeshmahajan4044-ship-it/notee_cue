@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -30,6 +32,7 @@ class _CueDeckSheetState extends State<_CueDeckSheet> {
   final _titleController = TextEditingController();
   final _itemController = TextEditingController();
 
+  Timer? _titleDebounce;
   CueDeckData _deck = const CueDeckData();
   bool _loading = true;
 
@@ -41,6 +44,7 @@ class _CueDeckSheetState extends State<_CueDeckSheet> {
 
   @override
   void dispose() {
+    _titleDebounce?.cancel();
     _titleController.dispose();
     _itemController.dispose();
     super.dispose();
@@ -55,10 +59,9 @@ class _CueDeckSheetState extends State<_CueDeckSheet> {
       _loading = false;
     });
     final glance = context.read<GlanceConnectionProvider>();
-    await glance.pushCustomCards(
-      loaded.toGlanceCards(),
+    await glance.pushCueDeck(
       title: loaded.title,
-      reason: 'Cue Deck',
+      items: loaded.toGlanceCards(),
     );
   }
 
@@ -67,10 +70,9 @@ class _CueDeckSheetState extends State<_CueDeckSheet> {
     await _store.save(next);
     if (!mounted) return;
     final glance = context.read<GlanceConnectionProvider>();
-    await glance.pushCustomCards(
-      next.toGlanceCards(),
+    await glance.pushCueDeck(
       title: next.title,
-      reason: 'Cue Deck',
+      items: next.toGlanceCards(),
     );
   }
 
@@ -95,9 +97,7 @@ class _CueDeckSheetState extends State<_CueDeckSheet> {
     _itemController.clear();
     _persistAndSync(
       CueDeckData(
-        title: _titleController.text.trim().isEmpty
-            ? 'Shopping & Steps'
-            : _titleController.text.trim(),
+        title: _titleController.text.trim(),
         items: [..._deck.items, ...added],
       ),
     );
@@ -200,14 +200,13 @@ class _CueDeckSheetState extends State<_CueDeckSheet> {
                     onPressed: () async {
                       final ok = await glance.connectDevice();
                       if (ok && mounted) {
-                        await glance.pushCustomCards(
-                          _deck.toGlanceCards(),
+                        await glance.pushCueDeck(
                           title: _deck.title,
-                          reason: 'Cue Deck',
+                          items: _deck.toGlanceCards(),
                         );
                       }
                     },
-                    icon: const Icon(LucideIcons.usb, size: 14),
+                    icon: const Icon(LucideIcons.bluetooth, size: 14),
                     label: const Text('Connect'),
                     style: FilledButton.styleFrom(
                       backgroundColor: colors.primaryAccent,
@@ -238,15 +237,20 @@ class _CueDeckSheetState extends State<_CueDeckSheet> {
                 fontWeight: FontWeight.w600,
               ),
               decoration: const InputDecoration(
-                labelText: 'Deck name',
-                hintText: 'Shopping List, Steps, Packing...',
+                labelText: 'Deck name (optional)',
+                hintText: 'Groceries, Steps, Packing...',
               ),
               onChanged: (val) {
-                final nextTitle = val.trim().isEmpty
-                    ? 'Shopping & Steps'
-                    : val.trim();
-                _persistAndSync(
-                  CueDeckData(title: nextTitle, items: _deck.items),
+                final trimmed = val.trim();
+                _titleDebounce?.cancel();
+                _titleDebounce = Timer(
+                  const Duration(milliseconds: 350),
+                  () {
+                    if (!mounted) return;
+                    _persistAndSync(
+                      CueDeckData(title: trimmed, items: _deck.items),
+                    );
+                  },
                 );
               },
             ),

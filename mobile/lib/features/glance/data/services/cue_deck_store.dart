@@ -38,7 +38,7 @@ class CueDeckItem {
 
 class CueDeckData {
   const CueDeckData({
-    this.title = 'Shopping & Steps',
+    this.title = '',
     this.items = const [],
   });
 
@@ -46,28 +46,23 @@ class CueDeckData {
   final List<CueDeckItem> items;
 
   List<String> toGlanceCards() {
-    final deckHeader = sanitizeGlanceCard(title, fallback: 'CUE DECK');
     final active = items.where((i) => !i.done).toList();
     if (items.isNotEmpty && active.isEmpty) {
-      return [deckHeader, 'ALL ITEMS DONE!', ''];
+      return const ['ALL ITEMS DONE!'];
     }
     if (active.isEmpty) {
-      return [deckHeader, 'NO ITEMS YET', ''];
+      return const ['NO ITEMS YET'];
     }
 
-    final cards = <String>[deckHeader];
+    final cards = <String>[];
     for (final item in active) {
       final clean = sanitizeGlanceCard(item.text);
       if (clean.isNotEmpty && !cards.contains(clean)) {
         cards.add(clean);
       }
-      if (cards.length == 3) break;
+      if (cards.length == 8) break;
     }
-
-    while (cards.length < 3) {
-      cards.add('');
-    }
-    return cards;
+    return cards.isEmpty ? const ['NO ITEMS YET'] : cards;
   }
 
   Map<String, dynamic> toJson() => {
@@ -78,7 +73,7 @@ class CueDeckData {
   factory CueDeckData.fromJson(Map<String, dynamic> json) {
     final rawItems = (json['items'] as List<dynamic>?) ?? const [];
     return CueDeckData(
-      title: (json['title'] ?? 'Shopping & Steps').toString(),
+      title: (json['title'] ?? '').toString(),
       items: rawItems
           .whereType<Map<String, dynamic>>()
           .map(CueDeckItem.fromJson)

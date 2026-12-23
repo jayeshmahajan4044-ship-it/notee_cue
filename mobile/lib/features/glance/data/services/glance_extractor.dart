@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
+import '../../../../core/constants/api_constants.dart';
 import '../../../tasks/data/models/task_model.dart';
-import 'glance_settings_store.dart';
 
 enum GlanceExtractionSource {
   ai,
@@ -176,19 +176,17 @@ String sanitizeGlanceCard(String input, {String fallback = ''}) {
 
 class GlanceExtractor {
   GlanceExtractor({
-    GlanceSettingsStore? settingsStore,
     Dio? dio,
-  })  : _settingsStore = settingsStore ?? GlanceSettingsStore(),
-        _dio = dio ??
+    String? openRouterApiKey,
+  }) : _dio = dio ??
             Dio(
               BaseOptions(
-                connectTimeout: const Duration(seconds: 5),
-                receiveTimeout: const Duration(seconds: 6),
-                sendTimeout: const Duration(seconds: 5),
+                connectTimeout: const Duration(seconds: 6),
+                receiveTimeout: const Duration(seconds: 8),
+                sendTimeout: const Duration(seconds: 6),
               ),
             );
 
-  final GlanceSettingsStore _settingsStore;
   final Dio _dio;
 
   static const Set<String> _stopWords = {
@@ -256,93 +254,55 @@ class GlanceExtractor {
     );
   }
 
-  /// Tries optional Gemini AI summarization when an API key is configured,
-  /// automatically falling back to the 100% offline smart extractor.
+  /// Tries the Notee Cue backend local ML extractor when online, automatically
+  /// falling back to the 100% offline smart extractor.
   Future<GlanceExtractionResult> extract(TaskModel task) async {
     final offlineCards = extractOffline(task);
-    final apiKey = await _settingsStore.getGeminiApiKey();
-    if (apiKey == null || apiKey.isEmpty) {
-      return GlanceExtractionResult(
-        cards: offlineCards,
-        source: GlanceExtractionSource.offline,
-      );
-    }
-
     try {
-      final aiCards = await _extractWithGemini(task, apiKey);
-      if (aiCards != null) {
+      final mlCards = await _extractWithBackendMl(task);
+      if (mlCards != null) {
         return GlanceExtractionResult(
-          cards: aiCards,
+          cards: mlCards,
           source: GlanceExtractionSource.ai,
         );
       }
       return GlanceExtractionResult(
         cards: offlineCards,
         source: GlanceExtractionSource.offline,
-        fallbackReason: 'AI response was incomplete; used offline extractor.',
       );
     } catch (_) {
       return GlanceExtractionResult(
         cards: offlineCards,
         source: GlanceExtractionSource.offline,
-        fallbackReason: 'Offline or AI unavailable; used offline extractor.',
+        fallbackReason: 'Offline or backend unavailable; used offline extractor.',
       );
     }
   }
 
-  Future<List<String>?> _extractWithGemini(TaskModel task, String apiKey) async {
+  Future<List<String>?> _extractWithBackendMl(TaskModel task) async {
     final dueText = task.dueDate != null
-        ? DateFormat('dd MMM HH:mm').format(task.dueDate!.toLocal())
-        : 'None';
-
-    final prompt = '''
-Summarize this personal note into EXACTLY 3 ultra-short glanceable cards for a 128x64 OLED keychain.
-Rules:
-- Output ONLY 3 lines, no numbering, no bullets, no markdown.
-- Each line MUST be 1 to 21 uppercase ASCII characters.
-- NEVER use the "|" character.
-- Prioritize actionable numbers, times, gates, seats, codes, or top 3 items.
-
-Title: ${task.title}
-Due: $dueText
-Priority: ${task.priority.label}
-Body: ${task.description}
-''';
+        ? DateFormat('dd/MM/yyyy, hh:mm a').format(task.dueDate!.toLocal())
+        : '';
+    final text = [
+      task.title,
+      if (dueText.isNotEmpty) 'Date and Time $dueText',
+      task.description,
+    ].where((s) => s.trim().isNotEmpty).join('\n');
 
     final response = await _dio.post<Map<String, dynamic>>(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent',
-      queryParameters: {'key': apiKey},
-      data: {
-        'contents': [
-          {
-            'parts': [
-              {'text': prompt},
-            ],
-          },
-        ],
-        'generationConfig': {
-          'temperature': 0.2,
-          'maxOutputTokens': 100,
-        },
-      },
+      '${ApiConstants.baseUrl}/ml/extract',
+      options: Options(headers: {'Content-Type': 'application/json'}),
+      data: {'text': text, 'filename': 'task.txt'},
     );
 
-    final candidates = response.data?['candidates'] as List<dynamic>?;
-    if (candidates == null || candidates.isEmpty) return null;
-    final content = candidates.first['content'] as Map<String, dynamic>?;
-    final parts = content?['parts'] as List<dynamic>?;
-    if (parts == null || parts.isEmpty) return null;
-    final text = (parts.first['text'] ?? '').toString();
-
-    final lines = text
-        .split(RegExp(r'\r?\n'))
-        .map((line) => line.replaceFirst(RegExp(r'^\s*[-*•\d.)]+\s*'), ''))
-        .map((line) => sanitizeGlanceCard(line))
-        .where((line) => line.isNotEmpty)
+    final data = response.data?['data'] as Map<String, dynamic>?;
+    final rawCards = (data?['glanceCards'] as List<dynamic>?)
+        ?.map((e) => sanitizeGlanceCard(e.toString()))
+        .where((c) => c.isNotEmpty)
         .toList();
 
-    if (lines.length < 3) return null;
-    return lines.take(3).toList();
+    if (rawCards == null || rawCards.length < 3) return null;
+    return rawCards.take(3).toList();
   }
 
   /// 100% offline deterministic smart extractor.
@@ -389,11 +349,16 @@ Body: ${task.description}
       r'\b(?:TRAIN|TRN)\s*(?:NO\.?|#|:)?\s*([A-Z0-9-]{3,10})\b',
     ).firstMatch(upper);
     final flightMatch = RegExp(
-      r'\b(?:FLIGHT|FLT)\s*(?:NO\.?|#|:)?\s*([A-Z]{1,3}[-\s]?\d{2,5})\b',
+      r'\b(?:FLIGHT|FLT)\s*(?:NO\.?|#|:)?\s*((?:[A-Z]{2}|[0-9][A-Z]|[A-Z][0-9])[-\s]?\d{2,5})\b',
     ).firstMatch(upper);
     final airlineCodeMatch = RegExp(
-      r'\b([A-Z]{2}[-\s]?\d{3,4})\b',
-    ).firstMatch(upper);
+      r'\b(?!(?:PNR|REF|ID|NO)\b)((?:[A-Z]{2}|[0-9][A-Z]|[A-Z][0-9])[-\s]?\d{2,4})\b',
+    ).firstMatch(
+      upper.replaceAll(
+        RegExp(r'\b(?:PNR|BOOKING\s*(?:ID|REF)?|CONF(?:IRMATION)?)\s*(?:NO\.?|#|:|-)?\s*[A-Z0-9-]+\b'),
+        '',
+      ),
+    );
     final trainNumFallback = RegExp(r'\b(\d{5})\b').firstMatch(upper);
 
     final timeMatch = RegExp(
@@ -412,7 +377,7 @@ Body: ${task.description}
       r'\b(?:PLATFORM|PF)\s*(?:NO\.?|:)?\s*([A-Z0-9]{1,4})\b',
     ).firstMatch(upper);
     final pnrMatch = RegExp(
-      r'\bPNR\s*(?:NO\.?|#|:)?\s*([A-Z0-9-]{4,12})\b',
+      r'\b(?:PNR|BOOKING\s*(?:ID|REF)?|CONF(?:IRMATION)?)\s*(?:NO\.?|#|:|-)?\s*([A-Z0-9-]{4,14})\b',
     ).firstMatch(upper);
     final routeMatch = RegExp(
       r'\b([A-Z]{3})\s*(?:->|TO|-)\s*([A-Z]{3})\b',
@@ -629,13 +594,14 @@ Body: ${task.description}
       cards.add(sanitizeGlanceCard('CODE ${codeMatch.group(1)}'));
     }
 
-    // Extract concise high-signal phrase from description if we still need cards
+    // Extract highest-signal phrases from description if we still need cards
     if (desc.isNotEmpty && cards.length < 3) {
       final sentences = desc
           .split(RegExp(r'[.\n;]+'))
           .map((s) => s.trim())
           .where((s) => s.isNotEmpty)
-          .toList();
+          .toList()
+        ..sort((a, b) => _sentenceSignalScore(b).compareTo(_sentenceSignalScore(a)));
       for (final sentence in sentences) {
         if (cards.length >= 3) break;
         final keywordSummary = _compressPhrase(sentence);
@@ -654,6 +620,20 @@ Body: ${task.description}
     }
 
     return cards;
+  }
+
+  static int _sentenceSignalScore(String s) {
+    final u = s.toUpperCase();
+    var score = 0;
+    if (RegExp(r'\d{1,2}:\d{2}').hasMatch(u)) score += 30;
+    if (RegExp(r'\d').hasMatch(u)) score += 15;
+    if (RegExp(
+      r'\b(CALL|PAY|BUY|BRING|MEET|SUBMIT|CHECK|SEND|PICK|BOOK|GATE|SEAT|ROOM|CODE|PIN|OTP|PNR)\b',
+    ).hasMatch(u)) {
+      score += 20;
+    }
+    if (s.length <= 21) score += 5;
+    return score;
   }
 
   static String _compressPhrase(String sentence) {

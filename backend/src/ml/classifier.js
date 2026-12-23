@@ -1,0 +1,158 @@
+/**
+ * Lightweight Multinomial Naive Bayes + Structural Feature Tokenizer
+ * Runs 100% locally in Node.js with zero external API calls.
+ */
+
+const STOP_WORDS = new Set([
+  'the', 'is', 'at', 'which', 'on', 'and', 'a', 'an', 'of', 'for', 'in',
+  'with', 'by', 'this', 'that', 'are', 'was', 'be', 'or', 'as', 'it', 'your',
+  'you', 'we', 'our', 'will', 'please', 'have', 'has', 'had', 'from',
+]);
+
+export function tokenizeWithFeatures(text) {
+  const raw = String(text || '');
+  const lower = raw.toLowerCase();
+  const words = lower
+    .replace(/[^a-z0-9:/.-]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !STOP_WORDS.has(w));
+
+  const tokens = [...words];
+
+  // Add word bigrams for stronger phrase discrimination
+  for (let i = 0; i < words.length - 1; i++) {
+    tokens.push(`${words[i]}_${words[i + 1]}`);
+  }
+
+  // Structural meta-features (generalizes across unseen numbers/names)
+  if (/\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s?[ap]m)?\b/i.test(raw)) {
+    tokens.push('__META_TIME__');
+  }
+  if (/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i.test(raw)) {
+    tokens.push('__META_DATE__');
+  }
+  if (/(?:rs\.?|inr|₹|\$|€)\s?\d+/i.test(raw)) {
+    tokens.push('__META_PRICE__');
+  }
+  if (/\bpnr\b|\bticket\s*(?:no|number)\b|\bbooking\s*(?:id|ref|pin)\b|\bconfirmation\b/i.test(raw)) {
+    tokens.push('__META_PNR__');
+  }
+  if (/\bseat\b|\bcoach\b|\bberth\b|\bgate\b|\bplatform\b|\bterminal\b/i.test(raw)) {
+    tokens.push('__META_SEAT_GATE__');
+  }
+  if (/\b[a-z]{3,}\s*(?:->|-|to)\s*[a-z]{3,}\b/i.test(raw)) {
+    tokens.push('__META_ROUTE__');
+  }
+  if (/\b(?:6e|ai|uk|ek|dl|qp|fr|lh|ba|qr)\s?-?\s?\d{2,4}\b/i.test(raw)) {
+    tokens.push('__META_FLIGHT_CODE__');
+  }
+  if (/\b\d{5}\b/.test(raw) && /\b(?:train|express|rajdhani|shatabdi|irctc|coach|berth)\b/i.test(raw)) {
+    tokens.push('__META_TRAIN_NO__');
+  }
+  if (/\bcancel|cancellation|refund|cashback|wallet|terms|conditions|gst|helpline|support|redbuddy|wkhtmltopdf|adobe\b/i.test(raw)) {
+    tokens.push('__META_NOISE_KW__');
+  }
+
+  return tokens;
+}
+
+export class NaiveBayesClassifier {
+  constructor(alpha = 0.5) {
+    this.alpha = alpha;
+    this.classCounts = {};
+    this.tokenCounts = {};
+    this.totalTokensPerClass = {};
+    this.vocab = new Set();
+    this.totalDocs = 0;
+  }
+
+  train(samples) {
+    this.classCounts = {};
+    this.tokenCounts = {};
+    this.totalTokensPerClass = {};
+    this.vocab = new Set();
+    this.totalDocs = samples.length;
+
+    for (const { label, text } of samples) {
+      this.classCounts[label] = (this.classCounts[label] || 0) + 1;
+      if (!this.tokenCounts[label]) {
+        this.tokenCounts[label] = {};
+        this.totalTokensPerClass[label] = 0;
+      }
+      const tokens = tokenizeWithFeatures(text);
+      for (const tok of tokens) {
+        this.vocab.add(tok);
+        this.tokenCounts[label][tok] = (this.tokenCounts[label][tok] || 0) + 1;
+        this.totalTokensPerClass[label] += 1;
+      }
+    }
+  }
+
+  predict(text) {
+    const tokens = tokenizeWithFeatures(text);
+    const vocabSize = Math.max(1, this.vocab.size);
+    const classes = Object.keys(this.classCounts);
+    if (classes.length === 0) {
+      return { label: 'general', confidence: 0, scores: {} };
+    }
+
+    const logProbs = {};
+    let maxLog = -Infinity;
+
+    for (const cls of classes) {
+      let logP = Math.log(this.classCounts[cls] / this.totalDocs);
+      const denom = this.totalTokensPerClass[cls] + this.alpha * vocabSize;
+      const counts = this.tokenCounts[cls];
+
+      for (const tok of tokens) {
+        if (!this.vocab.has(tok)) continue;
+        const count = counts[tok] || 0;
+        logP += Math.log((count + this.alpha) / denom);
+      }
+      logProbs[cls] = logP;
+      if (logP > maxLog) maxLog = logP;
+    }
+
+    // Softmax over log probabilities for calibrated confidence
+    let sumExp = 0;
+    const scores = {};
+    for (const cls of classes) {
+      const e = Math.exp(logProbs[cls] - maxLog);
+      scores[cls] = e;
+      sumExp += e;
+    }
+
+    let bestLabel = classes[0];
+    let bestScore = -1;
+    for (const cls of classes) {
+      scores[cls] = scores[cls] / sumExp;
+      if (scores[cls] > bestScore) {
+        bestScore = scores[cls];
+        bestLabel = cls;
+      }
+    }
+
+    return { label: bestLabel, confidence: bestScore, scores };
+  }
+
+  toJSON() {
+    return {
+      alpha: this.alpha,
+      classCounts: this.classCounts,
+      tokenCounts: this.tokenCounts,
+      totalTokensPerClass: this.totalTokensPerClass,
+      vocab: Array.from(this.vocab),
+      totalDocs: this.totalDocs,
+    };
+  }
+
+  static fromJSON(data) {
+    const clf = new NaiveBayesClassifier(data.alpha ?? 0.5);
+    clf.classCounts = data.classCounts || {};
+    clf.tokenCounts = data.tokenCounts || {};
+    clf.totalTokensPerClass = data.totalTokensPerClass || {};
+    clf.vocab = new Set(data.vocab || []);
+    clf.totalDocs = data.totalDocs || 0;
+    return clf;
+  }
+}

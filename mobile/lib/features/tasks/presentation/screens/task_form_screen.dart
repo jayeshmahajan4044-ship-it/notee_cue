@@ -143,7 +143,8 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
       return;
     }
 
-    final analysis = DocumentAnalyzer.analyze(doc);
+    final analysis = await DocumentAnalyzer.analyzeWithAi(doc);
+    if (!mounted) return;
     setState(() {
       _analyzingDoc = false;
       _docAnalysis = analysis;

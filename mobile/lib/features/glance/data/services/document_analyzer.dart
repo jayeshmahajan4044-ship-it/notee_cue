@@ -1,6 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:dio/dio.dart';
+
+import '../../../../core/constants/api_constants.dart';
 import '../../../tasks/data/models/task_model.dart';
 import 'document_picker_service.dart';
 import 'glance_extractor.dart';
@@ -28,6 +32,96 @@ class DocumentAnalysisResult {
 }
 
 class DocumentAnalyzer {
+
+  /// Calls the Notee Cue backend local ML model (`POST /ml/extract`) to parse
+  /// PDFs/documents and extract important features + 21-char OLED cards,
+  /// falling back automatically to the on-device offline analyzer.
+  static Future<DocumentAnalysisResult> analyzeWithAi(
+    PickedDocument doc, {
+    String? openRouterApiKey,
+    Dio? dio,
+  }) async {
+    final local = analyze(doc);
+    final rawText = extractReadableText(doc).trim();
+
+    try {
+      final client = dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 12),
+              receiveTimeout: const Duration(seconds: 20),
+              sendTimeout: const Duration(seconds: 15),
+            ),
+          );
+
+      final isBinaryOrPdf = doc.name.toLowerCase().endsWith('.pdf') ||
+          (doc.bytes.length >= 4 &&
+              doc.bytes[0] == 0x25 &&
+              doc.bytes[1] == 0x50 &&
+              doc.bytes[2] == 0x44 &&
+              doc.bytes[3] == 0x46);
+
+      final payload = <String, dynamic>{
+        'filename': doc.name,
+        if (rawText.isNotEmpty)
+          'text': rawText.length > 12000 ? rawText.substring(0, 12000) : rawText,
+        if (isBinaryOrPdf && doc.bytes.length <= 4 * 1024 * 1024)
+          'fileBase64': base64Encode(doc.bytes),
+      };
+
+      final response = await client.post<Map<String, dynamic>>(
+        '${ApiConstants.baseUrl}/ml/extract',
+        options: Options(
+          headers: {'Content-Type': 'application/json'},
+        ),
+        data: payload,
+      );
+
+      final data = response.data?['data'] as Map<String, dynamic>?;
+      if (data == null) return local;
+
+      final mlTitle = (data['title'] ?? '').toString().trim();
+      final mlNotes = (data['summaryNotes'] ?? '').toString().trim();
+      final mlCategory = (data['category'] ?? local.category).toString().trim();
+      final mlPriority = TaskPriority.fromApi(data['priority']?.toString());
+      final rawCards = (data['glanceCards'] as List<dynamic>?)
+              ?.map((e) => sanitizeGlanceCard(e.toString()))
+              .where((c) => c.isNotEmpty)
+              .toList() ??
+          const [];
+
+      DateTime? parsedDue = local.suggestedDueDate;
+      final dueDateStr = data['dueDate']?.toString();
+      if (dueDateStr != null && dueDateStr.isNotEmpty) {
+        final dueTimeStr = data['dueTime']?.toString();
+        final combined = (dueTimeStr != null && dueTimeStr.isNotEmpty)
+            ? '${dueDateStr}T$dueTimeStr:00'
+            : '${dueDateStr}T09:00:00';
+        parsedDue = DateTime.tryParse(combined) ?? parsedDue;
+      }
+
+      if (rawCards.length < 3 || mlTitle.isEmpty) return local;
+
+      final prettyCategory = mlCategory.isEmpty
+          ? local.category
+          : '${mlCategory[0].toUpperCase()}${mlCategory.substring(1)}';
+
+      return DocumentAnalysisResult(
+        fileName: doc.name,
+        category: prettyCategory,
+        suggestedTitle: mlTitle,
+        suggestedDescription:
+            mlNotes.isEmpty ? local.suggestedDescription : mlNotes,
+        suggestedPriority: mlPriority,
+        suggestedDueDate: parsedDue,
+        glanceCards: rawCards.take(3).toList(),
+        readableTextFound: true,
+      );
+    } catch (_) {
+      return local;
+    }
+  }
+
   static DocumentAnalysisResult analyze(PickedDocument doc) {
     final rawText = extractReadableText(doc);
     final lowerName = doc.name.toLowerCase();
@@ -121,36 +215,295 @@ class DocumentAnalyzer {
 
   static String _extractPdfText(Uint8List bytes) {
     final raw = latin1.decode(bytes, allowInvalid: true);
-    final parts = <String>[];
+    final decompressedStreams = <String>[];
+    final cmap = <int, String>{};
 
-    // Extract PDF text literal strings inside (...) before Tj/TJ operators
-    final tjPattern = RegExp(r'\(([^()\\]{2,120})\)');
-    for (final match in tjPattern.allMatches(raw)) {
-      final candidate = match.group(1)!.trim();
-      if (_isUsefulPdfToken(candidate)) {
-        parts.add(candidate);
+    // 1. Decompress all FlateDecode / zlib streams inside the PDF
+    var searchPos = 0;
+    while (true) {
+      final streamIdx = raw.indexOf('stream', searchPos);
+      if (streamIdx < 0) break;
+      var dataStart = streamIdx + 6;
+      if (dataStart < raw.length && raw.codeUnitAt(dataStart) == 13) dataStart++;
+      if (dataStart < raw.length && raw.codeUnitAt(dataStart) == 10) dataStart++;
+      final endIdx = raw.indexOf('endstream', dataStart);
+      if (endIdx < 0) break;
+
+      var dataEnd = endIdx;
+      while (dataEnd > dataStart &&
+          (raw.codeUnitAt(dataEnd - 1) == 10 ||
+              raw.codeUnitAt(dataEnd - 1) == 13)) {
+        dataEnd--;
+      }
+
+      if (dataEnd > dataStart) {
+        final slice = bytes.sublist(dataStart, dataEnd);
+        String? streamText;
+        try {
+          final inflated = const ZLibDecoder().decodeBytes(slice);
+          streamText = latin1.decode(inflated, allowInvalid: true);
+        } catch (_) {
+          final rawChunk = raw.substring(dataStart, dataEnd);
+          if (rawChunk.contains('Tj') ||
+              rawChunk.contains('TJ') ||
+              rawChunk.contains('begincmap')) {
+            streamText = rawChunk;
+          }
+        }
+        if (streamText != null) {
+          if (streamText.contains('begincmap') ||
+              streamText.contains('beginbfchar') ||
+              streamText.contains('beginbfrange')) {
+            _parseToUnicodeCMap(streamText, cmap);
+          } else {
+            decompressedStreams.add(streamText);
+          }
+        }
+      }
+      searchPos = endIdx + 9;
+    }
+
+    final extracted = <String>[];
+
+    void collectTextFromChunk(String chunk) {
+      // Join TJ arrays/lines per BT..ET block or line so split glyphs form words
+      final tjPattern = RegExp(r'\(((?:\\.|[^()\\]){1,200})\)');
+      for (final match in tjPattern.allMatches(chunk)) {
+        final unescaped = _unescapePdfLiteral(match.group(1)!);
+        final decoded = _decodePdfStringIfUtf16(unescaped).trim();
+        if (_isUsefulPdfToken(decoded) && _isReadableEnglishText(decoded)) {
+          extracted.add(decoded);
+        }
+      }
+
+      // Decode hex strings <...> using ToUnicode CMap if available, else UTF-16BE/ASCII
+      final hexLine = StringBuffer();
+      final hexPattern = RegExp(r'<([0-9A-Fa-f\s]{2,400})>');
+      for (final match in hexPattern.allMatches(chunk)) {
+        final decoded = _decodePdfHexString(match.group(1)!, cmap: cmap);
+        if (decoded.isEmpty) continue;
+        if (cmap.isNotEmpty) {
+          hexLine.write(decoded);
+        } else {
+          final trimmed = decoded.trim();
+          if (_isUsefulPdfToken(trimmed) && _isReadableEnglishText(trimmed)) {
+            extracted.add(trimmed);
+          }
+        }
+      }
+      if (cmap.isNotEmpty && hexLine.isNotEmpty) {
+        for (final part in hexLine.toString().split(RegExp(r'\r?\n+'))) {
+          final cleaned = part.replaceAll(RegExp(r'\s+'), ' ').trim();
+          if (_isUsefulPdfToken(cleaned) && _isReadableEnglishText(cleaned)) {
+            extracted.add(cleaned);
+          }
+        }
       }
     }
 
-    if (parts.isNotEmpty) {
-      return parts.join('\n');
+    for (final stream in decompressedStreams) {
+      // Process each BT..ET text object separately so lines don't merge
+      final btBlocks = RegExp(r'BT\b([\s\S]*?)\bET\b').allMatches(stream);
+      if (btBlocks.isNotEmpty) {
+        for (final block in btBlocks) {
+          final blockText = block.group(1)!;
+          // Split on Td/TD/T*/Tm positioning to preserve visual lines
+          final subLines = blockText.split(RegExp(r'\b(?:T\*|TD|Td|Tm)\b'));
+          for (final sub in subLines) {
+            collectTextFromChunk(sub);
+          }
+        }
+      } else {
+        collectTextFromChunk(stream);
+      }
     }
 
-    // Fallback: scan printable ASCII runs of >= 4 chars
-    final asciiRuns = RegExp(r'[A-Za-z0-9][A-Za-z0-9 :.,/@\-_#]{3,}');
-    for (final match in asciiRuns.allMatches(raw)) {
-      final candidate = match.group(0)!.trim();
-      if (_isUsefulPdfToken(candidate)) {
-        parts.add(candidate);
-      }
-      if (parts.length >= 60) break;
+    // 2. Also scan uncompressed PDF body if streams yielded nothing
+    if (extracted.isEmpty) {
+      collectTextFromChunk(raw);
     }
-    return parts.join('\n');
+
+    return _normalizeLabelPairs(extracted.join('\n'));
+  }
+
+  static void _parseToUnicodeCMap(String cmapText, Map<int, String> cmap) {
+    // Parse beginbfchar ... endbfchar: <srcHex> <dstHex>
+    for (final block
+        in RegExp(r'beginbfchar([\s\S]*?)endbfchar').allMatches(cmapText)) {
+      for (final m in RegExp(r'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>')
+          .allMatches(block.group(1)!)) {
+        final src = int.tryParse(m.group(1)!, radix: 16);
+        final dst = _hexToUnicodeString(m.group(2)!);
+        if (src != null && dst.isNotEmpty) {
+          cmap[src] = dst;
+        }
+      }
+    }
+
+    // Parse beginbfrange ... endbfrange: <start> <end> <dstStart>
+    for (final block
+        in RegExp(r'beginbfrange([\s\S]*?)endbfrange').allMatches(cmapText)) {
+      for (final m in RegExp(
+        r'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>',
+      ).allMatches(block.group(1)!)) {
+        final start = int.tryParse(m.group(1)!, radix: 16);
+        final end = int.tryParse(m.group(2)!, radix: 16);
+        final dstStart = int.tryParse(m.group(3)!, radix: 16);
+        if (start != null &&
+            end != null &&
+            dstStart != null &&
+            end >= start &&
+            (end - start) <= 512) {
+          for (var c = start; c <= end; c++) {
+            cmap[c] = String.fromCharCode(dstStart + (c - start));
+          }
+        }
+      }
+    }
+  }
+
+  static String _hexToUnicodeString(String hex) {
+    if (hex.isEmpty || hex.length.isOdd) return '';
+    final out = StringBuffer();
+    if (hex.length <= 4) {
+      final code = int.tryParse(hex, radix: 16);
+      if (code != null && (code >= 32 && code <= 126 || code == 10)) {
+        out.writeCharCode(code);
+      }
+      return out.toString();
+    }
+    for (var i = 0; i + 3 < hex.length; i += 4) {
+      final code = int.tryParse(hex.substring(i, i + 4), radix: 16);
+      if (code != null && (code >= 32 && code <= 126 || code == 10)) {
+        out.writeCharCode(code);
+      }
+    }
+    return out.toString();
+  }
+
+  static String _unescapePdfLiteral(String s) {
+    return s
+        .replaceAll(r'\n', '\n')
+        .replaceAll(r'\r', ' ')
+        .replaceAll(r'\t', ' ')
+        .replaceAll(r'\(', '(')
+        .replaceAll(r'\)', ')')
+        .replaceAll(r'\\', r'\');
+  }
+
+  static String _decodePdfStringIfUtf16(String s) {
+    if (s.length >= 4 &&
+        s.codeUnitAt(0) == 0xFE &&
+        s.codeUnitAt(1) == 0xFF) {
+      final out = StringBuffer();
+      for (var i = 2; i + 1 < s.length; i += 2) {
+        final code = (s.codeUnitAt(i) << 8) | s.codeUnitAt(i + 1);
+        if (code >= 32 && code <= 126) {
+          out.writeCharCode(code);
+        } else if (code == 10 || code == 13) {
+          out.write(' ');
+        }
+      }
+      return out.toString();
+    }
+    return s;
+  }
+
+  static String _decodePdfHexString(
+    String hexRaw, {
+    Map<int, String> cmap = const {},
+  }) {
+    final hex = hexRaw.replaceAll(RegExp(r'\s+'), '');
+    if (hex.length < 2 || hex.length.isOdd) return '';
+
+    if (cmap.isNotEmpty && hex.length >= 4 && hex.length % 4 == 0) {
+      final mapped = StringBuffer();
+      var hits = 0;
+      for (var i = 0; i + 3 < hex.length; i += 4) {
+        final gid = int.tryParse(hex.substring(i, i + 4), radix: 16);
+        if (gid != null && cmap.containsKey(gid)) {
+          mapped.write(cmap[gid]);
+          hits++;
+        }
+      }
+      if (hits > 0) return mapped.toString();
+    }
+
+    final bytes = <int>[];
+    for (var i = 0; i < hex.length; i += 2) {
+      final b = int.tryParse(hex.substring(i, i + 2), radix: 16);
+      if (b == null) return '';
+      bytes.add(b);
+    }
+    if (bytes.length >= 4 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+      final out = StringBuffer();
+      for (var i = 2; i + 1 < bytes.length; i += 2) {
+        final code = (bytes[i] << 8) | bytes[i + 1];
+        if (code >= 32 && code <= 126) {
+          out.writeCharCode(code);
+        } else if (code == 10 || code == 13) {
+          out.write(' ');
+        }
+      }
+      return out.toString();
+    }
+    return String.fromCharCodes(bytes);
+  }
+
+  static bool _isReadableEnglishText(String s) {
+    if (s.length < 2) return false;
+    var asciiPrintable = 0;
+    var alphaNum = 0;
+    for (final code in s.runes) {
+      if (code >= 32 && code <= 126) {
+        asciiPrintable++;
+        if ((code >= 48 && code <= 57) ||
+            (code >= 65 && code <= 90) ||
+            (code >= 97 && code <= 122)) {
+          alphaNum++;
+        }
+      } else if (code != 10 && code != 13 && code != 9) {
+        // Reject garbled Latin-1 / CIDFont glyph bytes
+        return false;
+      }
+    }
+    return alphaNum >= 2 && asciiPrintable * 10 >= s.runes.length * 9;
+  }
+
+  /// Joins PDF table labels that appear on their own line with the next value
+  /// line (e.g., "PNR\n4521890" -> "PNR: 4521890").
+  static String _normalizeLabelPairs(String text) {
+    final lines = text
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    final labelOnly = RegExp(
+      r'^(PNR|SEAT|COACH|GATE|PLATFORM|PF|TERMINAL|FLIGHT|TRAIN|BUS|DATE|TIME|DEP|DEPARTURE|BOARDING|SSID|PASSWORD|PASS|BOOKING\s*(?:ID|REF)?|CONF(?:IRMATION)?)\s*:?$',
+      caseSensitive: false,
+    );
+    final merged = <String>[];
+    for (var i = 0; i < lines.length; i++) {
+      if (labelOnly.hasMatch(lines[i]) && i + 1 < lines.length) {
+        final cleanLabel = lines[i].replaceAll(':', '').trim();
+        merged.add('$cleanLabel: ${lines[i + 1]}');
+        i++;
+      } else {
+        merged.add(lines[i]);
+      }
+    }
+    return merged.join('\n');
   }
 
   static bool _isUsefulPdfToken(String s) {
-    if (s.length < 3) return false;
+    if (s.length < 2) return false;
+    final lower = s.toLowerCase();
     if (s.startsWith('/') ||
+        lower == 'adobe' ||
+        lower == 'ucs' ||
+        lower == 'identity' ||
+        lower.contains('wkhtmltopdf') ||
+        RegExp(r'^d:\d{12,}').hasMatch(lower) ||
         s.contains('obj') ||
         s.contains('endobj') ||
         s.contains('xref') ||
@@ -219,13 +572,19 @@ class DocumentAnalyzer {
   static String _buildTitle(String text, String category, String fileName) {
     final upper = text.toUpperCase();
     if (category == 'Flight') {
-      final flt = RegExp(r'\b([A-Z0-9]{2}[-\s]?\d{2,4})\b').firstMatch(upper);
+      final flt = RegExp(
+        r'\b((?:[A-Z]{2}|[0-9][A-Z]|[A-Z][0-9])[-\s]?\d{2,4})\b',
+      ).firstMatch(upper);
       final route =
           RegExp(r'\b([A-Z]{3})\s*(?:->|TO|-)\s*([A-Z]{3})\b').firstMatch(upper);
       if (flt != null && route != null) {
-        return 'Flight ${flt.group(1)} ${route.group(1)}-${route.group(2)}';
+        final code = flt.group(1)!.replaceAll(RegExp(r'\s+'), '');
+        return 'Flight $code ${route.group(1)}-${route.group(2)}';
       }
-      if (flt != null) return 'Flight ${flt.group(1)}';
+      if (flt != null) {
+        final code = flt.group(1)!.replaceAll(RegExp(r'\s+'), '');
+        return 'Flight $code';
+      }
     } else if (category == 'Train') {
       final trn = RegExp(r'\b(?:TRAIN|TRN)?\s*(\d{5})\b').firstMatch(upper);
       if (trn != null) return 'Train ${trn.group(1)} Ticket';

@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import request from 'supertest';
+import app from '../src/app.js';
+import { shortenForOled, extractDocumentFeatures } from '../src/ml/extractor.js';
+
+test('shortenForOled compacts long travel strings to <= 21 uppercase ASCII chars', () => {
+  const card = shortenForOled('Departure Boarding Point Kharadi Bypass Station');
+  assert.ok(card.length >= 1 && card.length <= 21);
+  assert.equal(card, card.toUpperCase());
+  assert.ok(!card.includes('|'));
+});
+
+test('extractDocumentFeatures classifies bus ticket and ignores cancellation noise', () => {
+  const res = extractDocumentFeatures({
+    filename: 'bus_ticket.pdf',
+    text: [
+      'Baneshwari Tours And Travels',
+      'Pune-Shirpur on Thursday, 10 December 2026',
+      'Journey Date and Time 10/12/2026, 07:50 PM',
+      'Passenger Details Seat no',
+      'Jayesh C',
+      'PNR No: 124688',
+      'Rs. 630.0',
+      'Cancellation policy',
+      'Before 3rd Dec 07:00 PM Rs 540(90%)',
+      'Terms and conditions',
+    ].join('\n'),
+  });
+
+  assert.equal(res.category, 'bus');
+  assert.equal(res.modelSource, 'local_ml');
+  assert.equal(res.glanceCards.length, 3);
+  for (const c of res.glanceCards) {
+    assert.ok(c.length >= 1 && c.length <= 21, `Card too long: ${c}`);
+  }
+  assert.ok(res.summaryNotes.includes('Pune -> Shirpur'));
+  assert.ok(!res.summaryNotes.toLowerCase().includes('cancellation'));
+});
+
+test('POST /api/v1/ml/extract extracts flight details cleanly', async () => {
+  const resp = await request(app)
+    .post('/api/v1/ml/extract')
+    .send({
+      filename: 'flight.txt',
+      text: 'IndiGo Boarding Pass Flight 6E 2041 DEL to BOM Departure 08:15 AM Gate 24B Seat 12A PNR X9K4LP',
+    });
+
+  assert.equal(resp.status, 200);
+  assert.equal(resp.body.success, true);
+  assert.equal(resp.body.data.category, 'flight');
+  assert.equal(resp.body.data.glanceCards.length, 3);
+  assert.equal(resp.body.data.dueTime, '08:15');
+});

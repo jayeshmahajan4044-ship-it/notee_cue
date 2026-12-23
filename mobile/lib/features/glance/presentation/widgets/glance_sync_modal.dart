@@ -153,32 +153,15 @@ class _GlanceSyncSheetState extends State<_GlanceSyncSheet> {
             PocketPalOledPreview(
               cards: glance.currentCards,
               headerTitle: glance.headerTitle,
+              pinnedTitle: glance.pinnedDeckTitle,
               cardIndex: _cardIndex,
-              onTap: () => setState(() => _cardIndex = (_cardIndex + 1) % 3),
+              onTap: () => setState(() {
+                final mod = glance.currentCards.isEmpty
+                    ? 1
+                    : glance.currentCards.length;
+                _cardIndex = (_cardIndex + 1) % mod;
+              }),
             ),
-            if (!glance.isSupported && glance.unsupportedReason != null) ...[
-              const SizedBox(height: AppSpacing.s16),
-              NoteeCard(
-                padding: const EdgeInsets.all(AppSpacing.s12),
-                backgroundColor: colors.secondarySurface,
-                child: Row(
-                  children: [
-                    Icon(
-                      LucideIcons.info,
-                      size: 16,
-                      color: colors.secondaryAccent,
-                    ),
-                    const SizedBox(width: AppSpacing.s8),
-                    Expanded(
-                      child: Text(
-                        glance.unsupportedReason!,
-                        style: context.textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
             if (glance.isError && glance.statusMessage != null) ...[
               const SizedBox(height: AppSpacing.s12),
               NoteeCard(
@@ -274,7 +257,7 @@ class _ConnectionStatusPill extends StatelessWidget {
 
     return FilledButton.icon(
       onPressed: onConnect,
-      icon: const Icon(LucideIcons.usb, size: 14),
+      icon: const Icon(LucideIcons.bluetooth, size: 14),
       label: const Text('Connect'),
       style: FilledButton.styleFrom(
         backgroundColor: colors.primaryAccent,
