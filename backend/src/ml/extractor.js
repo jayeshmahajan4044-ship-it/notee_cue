@@ -40,6 +40,11 @@ const OLED_ABBREVIATIONS = [
   [/\bPASSWORD\b/g, 'PASS'],
   [/\bMEETING\b/g, 'MTG'],
   [/\bAPPOINTMENT\b/g, 'APPT'],
+  [/\bPRESCRIPTION\b/g, 'RX'],
+  [/\bTRACKING\b/g, 'TRK'],
+  [/\bDELIVERY\b/g, 'DELIV'],
+  [/\bINSURANCE\b/g, 'INS'],
+  [/\bPOLICY\b/g, 'POL'],
   [/\bNUMBER\b/g, 'NO'],
   [/\bTICKET\b/g, 'TKT'],
   [/\bPASSENGER\b/g, 'PAX'],
@@ -93,123 +98,85 @@ export function shortenForOled(input, maxLen = 21) {
 }
 
 const NOISE_LINE_RE =
-  /\b(?:cancellation\s*policy|cancellation\s*charges|before\s+\d|from\s+\d.*until|inclusive\s+of\s+gst|excluding\s+gst|how\s+to\s+cancel|my\s+bookings|need\s+help|redbuddy|24x7\s+support|quick\s+resolution|multilingual|terms\s+and\s+conditions|cashback|wallet\s+balance|hurray|wkhtmltopdf|qt\s*\d|adobe\s+identity|computer\s+generated|photo\s+id\s+proof|follow\s+us|thank\s+you\s+for\s+shopping|goods\s+once\s+sold|think\s+before\s+you\s+print|unsubscribe)\b/i;
-
-function filterSalientLines(rawText, salienceClassifier) {
-  const lines = String(rawText || '')
-    .split(/\r?\n/)
-    .map((l) => l.replace(/\s+/g, ' ').trim())
-    .filter((l) => l.length >= 2 && !/^[-_=|*•]+$/.test(l));
-
-  const kept = [];
-  for (const line of lines) {
-    if (NOISE_LINE_RE.test(line)) continue;
-    const pred = salienceClassifier.predict(line);
-    const hasStrongEntity =
-      /\b(?:pnr|seat|coach|berth|gate|terminal|platform|boarding|dropping|journey|departure|check-?in|screen|meeting|due|invoice|receipt|total|payable|amount|bill|order|consumer|account|ssid|pass|token|deadline)\b/i.test(
-        line
-      ) || /\b(?:[01]?\d|2[0-3]):[0-5]\d\b/.test(line);
-
-    if (pred.label === 'salient' || pred.scores.salient >= 0.42 || hasStrongEntity) {
-      kept.push(line);
-    }
-  }
-  return kept.length > 0 ? kept : lines.slice(0, 12);
-}
+  /\b(?:cancellation\s*policy|cancellation\s*charges|before\s+\d|from\s+\d.*until|inclusive\s+of\s+gst|excluding\s+gst|how\s+to\s+cancel|my\s+bookings|need\s+help|redbuddy|24x7\s+support|quick\s+resolution|multilingual|terms\s+and\s+conditions|cashback|wallet\s+balance|hurray|wkhtmltopdf|qt\s*\d|adobe\s+identity|computer\s+generated|photo\s+id\s+proof|follow\s+us|thank\s+you\s+for\s+shopping|goods\s+once\s+sold|think\s+before\s+you\s+print|unsubscribe|all\s+rights\s+reserved|privacy\s+policy|do\s+not\s+reply|confidential\s+and\s+intended)\b/i;
 
 const MONTHS = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
 
-function extractRoute(text) {
-  const m1 = text.match(
-    /\b([A-Z][a-zA-Z]{2,14})\s*(?:->|-|to)\s*([A-Z][a-zA-Z]{2,14})(?=\s+on\b|\s*,|\s*$|\s+\d)/
-  );
-  if (m1) {
-    const a = m1[1].trim();
-    const b = m1[2].trim();
-    if (
-      !/^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun|ac|non|net|tax)$/i.test(a) &&
-      !/^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun|ac|non|net|tax)$/i.test(b)
-    ) {
-      return `${a} -> ${b}`;
-    }
-  }
-  const m2 = text.match(/\b([A-Z]{3})\s*(?:->|-|TO)\s*([A-Z]{3})\b/);
-  if (m2) return `${m2[1]} -> ${m2[2]}`;
-
-  const fromTo = text.match(
-    /\bFrom\s+([A-Za-z ]{3,18}?)\s+To\s+([A-Za-z ]{3,18}?)(?=\s+(?:Dep|Train|Flight|Bus|PNR|Date|\d|$))/i
-  );
-  if (fromTo) return `${fromTo[1].trim()} -> ${fromTo[2].trim()}`;
-
-  return '';
+function cleanRawLines(rawText) {
+  return String(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length >= 2 && !/^[-_=|*•.]+$/.test(l) && !/^[\d\s+()-]{7,}$/.test(l));
 }
 
-function extractSeatOrGate(text, lines) {
-  const coachSeat = text.match(
-    /\bCoach\s*[:#-]?\s*([A-Z0-9]{1,4})\b.*?\b(?:Seat|Berth)\s*(?:no\.?)?\s*[:#-]?\s*([A-Z0-9]{1,4})\b/i
-  );
-  if (coachSeat) return `COACH ${coachSeat[1].toUpperCase()} SEAT ${coachSeat[2].toUpperCase()}`;
+/**
+ * Open-domain line scorer combining:
+ * 1. Trained ML salience classifier probability
+ * 2. Key-Value / structured entity signals (dates, times, IDs, amounts, routes, credentials)
+ * 3. Document-wide TF word centrality (TextRank-style importance)
+ */
+function rankLinesOpenDomain(lines, salienceClassifier) {
+  if (lines.length === 0) return [];
 
-  const gateSeat = text.match(
-    /\bGate\s*[:#-]?\s*([A-Z0-9]{1,4})\b.*?\bSeat\s*(?:no\.?)?\s*[:#-]?\s*([A-Z0-9]{1,4})\b/i
-  );
-  if (gateSeat) return `GATE ${gateSeat[1].toUpperCase()} SEAT ${gateSeat[2].toUpperCase()}`;
-
-  const seatDirect = text.match(/\bSeat\s*(?:no\.?|number)?\s*[:#-]?\s*([A-Z0-9]{1,4})\b/i);
-  if (seatDirect && !/^(?:NO|IS|ON|BASIS|ALLOWED|S)$/i.test(seatDirect[1])) {
-    return `SEAT ${seatDirect[1].toUpperCase()}`;
+  // Compute word frequencies across the document for centrality scoring
+  const wordFreq = new Map();
+  for (const line of lines) {
+    const words = line.toLowerCase().match(/[a-z]{3,}/g) || [];
+    for (const w of words) {
+      wordFreq.set(w, (wordFreq.get(w) || 0) + 1);
+    }
   }
 
+  const scored = [];
   for (let i = 0; i < lines.length; i++) {
-    if (/\bseat\s*no\b/i.test(lines[i])) {
-      for (let j = i; j <= Math.min(i + 4, lines.length - 1); j++) {
-        const loneSeat = lines[j].match(/\b([A-Z]\d{0,2}|\d{1,2}[A-Z]?)\s*$/);
-        if (loneSeat && !/^(?:MALE|FEMALE|YRS|AGE)$/i.test(loneSeat[1])) {
-          return `SEAT ${loneSeat[1].toUpperCase()}`;
-        }
-      }
+    const line = lines[i];
+    if (NOISE_LINE_RE.test(line)) continue;
+
+    const mlPred = salienceClassifier.predict(line);
+    let score = (mlPred.scores.salient ?? 0.5) * 40;
+
+    // Key-Value structure ("Label: Value")
+    if (/^[A-Za-z][A-Za-z0-9\s/.-]{2,24}:\s*\S+/.test(line)) score += 22;
+
+    // High-value universal entities
+    if (/\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s?[ap]m)?\b/i.test(line)) score += 24;
+    if (/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i.test(line)) {
+      score += 18;
     }
+    if (/(?:rs\.?|inr|₹|\$|€)\s*\d+/i.test(line)) score += 16;
+    if (/\b(?:pnr|id|no\.?|ref|code|tracking|order|invoice|bill|policy|token|roll|seat|gate|coach|room|pass|ssid|pin|otp)\b/i.test(line)) {
+      score += 20;
+    }
+    if (/\b[A-Z]{2,}[0-9]{2,}\b|\b\d{5,}\b/.test(line)) score += 12;
+    if (/\b[A-Za-z]{3,}\s*(?:->|-|to)\s*[A-Za-z]{3,}\b/i.test(line)) score += 18;
+    if (/\b(?:meet\.google\.com|teams\.microsoft\.com|zoom\.us)\b/i.test(line)) score += 22;
+
+    // Position bonus (header / top lines often hold the main subject/title)
+    if (i < 3) score += 10;
+
+    // Penalize overly long prose paragraphs or dropping/secondary dates
+    if (line.length > 140) score -= 12;
+    if (/\bdropping\b/i.test(line)) score -= 15;
+
+    // Centrality bonus from repeated domain words
+    const words = line.toLowerCase().match(/[a-z]{3,}/g) || [];
+    let centrality = 0;
+    for (const w of words) {
+      const f = wordFreq.get(w) || 0;
+      if (f >= 2 && f <= 12) centrality += 2;
+    }
+    score += Math.min(12, centrality);
+
+    scored.push({ line, score, index: i });
   }
 
-  const gateOnly = text.match(/\b(?:Gate|Platform|PF)\s*[:#-]?\s*([A-Z0-9]{1,4})\b/i);
-  if (gateOnly) return `GATE ${gateOnly[1].toUpperCase()}`;
-
-  return '';
-}
-
-function extractPnr(text) {
-  const m = text.match(/\bPNR\s*(?:No\.?|Number)?\s*[:#-]?\s*([A-Z0-9]{4,14})\b/i);
-  if (m) return `PNR ${m[1].toUpperCase()}`;
-  const t = text.match(
-    /\b(?:Ticket\s*(?:No|Number)|Booking\s*(?:ID|Ref|Code|PIN)|Confirmation(?:\s*Code)?)\s*[:#-]?\s*([A-Z0-9-]{4,16})\b/i
-  );
-  if (t) return `ID ${t[1].toUpperCase()}`;
-  return '';
-}
-
-function extractPrice(text) {
-  // Prefer Total / Grand Total / Net Payable / Amount Due if present
-  const totalMatch = text.match(
-    /\b(?:Grand\s*Total|Total\s*(?:Amount|Due|Payable|Order\s*Value|Charges|Paid)?|Net\s*Payable|Amount\s*(?:Due|Payable|Paid)?)\s*[:#-]?\s*(?:Rs\.?|INR|₹|\$|€)?\s*([0-9,]+(?:\.\d{1,2})?)/i
-  );
-  if (totalMatch) {
-    const clean = totalMatch[1].replace(/\.00?$/, '');
-    const isUsd = /\$/i.test(totalMatch[0]);
-    return isUsd ? `$${clean}` : `RS ${clean}`;
-  }
-  const m = text.match(/(?:Rs\.?|INR|₹)\s*([0-9,]+(?:\.\d{1,2})?)/i);
-  if (m) {
-    const clean = m[1].replace(/\.0+$/, '');
-    return `RS ${clean}`;
-  }
-  const usd = text.match(/\$\s*([0-9,]+(?:\.\d{1,2})?)/);
-  if (usd) return `$${usd[1]}`;
-  return '';
+  scored.sort((a, b) => b.score - a.score);
+  return scored;
 }
 
 function extractDateTime(lines, fullText) {
   const priorityRe =
-    /\b(?:journey\s*date|departure|departs|boarding|check-?in|showtime|match\s*starts|due\s*date|due|effective|appointment|deadline)\b/i;
+    /\b(?:journey\s*date|departure|departs|boarding|check-?in|showtime|match\s*starts|due\s*date|due|effective|appointment|deadline|exam\s*date|date\s*and\s*time|delivery)\b/i;
 
   const parseDtFrom = (str) => {
     const timeM = str.match(/\b((?:[01]?\d|2[0-3]):[0-5]\d(?:\s?[AP]M)?)\b/i);
@@ -239,72 +206,6 @@ function extractDateTime(lines, fullText) {
   return parseDtFrom(fullText);
 }
 
-function extractBoardingPoint(lines) {
-  const isPhoneOrDigits = (s) => /^[\d\s+()-]{5,}$/.test(s.trim());
-  for (let i = 0; i < lines.length; i++) {
-    if (/\bboarding\s*(?:point|at)?\b/i.test(lines[i])) {
-      const inline = lines[i].replace(/.*\bboarding\s*(?:point|at)?\s*[:#-]?\s*/i, '').trim();
-      if (inline.length >= 4 && !isPhoneOrDigits(inline)) return inline;
-      for (let j = i - 1; j >= Math.max(0, i - 4); j--) {
-        if (
-          lines[j].length >= 4 &&
-          !isPhoneOrDigits(lines[j]) &&
-          !/\b(?:ticket|price|rs\.?|landmark)\b/i.test(lines[j])
-        ) {
-          return lines[j];
-        }
-      }
-    }
-  }
-  return '';
-}
-
-function extractFlightOrTrainCode(text, category) {
-  if (category === 'flight') {
-    const m = text.match(/\b((?:6E|AI|UK|EK|DL|QP|FR|LH|BA|QR)\s?-?\s?\d{2,4})\b/i);
-    if (m) return `FLT ${m[1].toUpperCase().replace(/\s+/, ' ')}`;
-  }
-  if (category === 'train') {
-    const m = text.match(/\b(?:Train\s*(?:No\.?)?\s*[:#-]?\s*)?(\d{5})\b/i);
-    if (m) return `TRN ${m[1]}`;
-  }
-  return '';
-}
-
-function extractInvoiceOrBillRef(text) {
-  const m = text.match(
-    /\b(?:Invoice\s*(?:No\.?|Number|#)|Bill\s*(?:No\.?|#)|Order\s*(?:ID|No|#)|PO\s*(?:Number|No|#)|Consumer\s*(?:No\.?)?|Account\s*(?:ID|No\.?)?|Waybill\s*#?)\s*[:#-]?\s*([A-Z0-9-]{4,18})\b/i
-  );
-  if (m) return `REF ${m[1].toUpperCase()}`;
-  return '';
-}
-
-function extractMeetingInfo(text) {
-  const link = text.match(/\b((?:meet\.google\.com|teams\.microsoft\.com|zoom\.us)\/[a-z0-9-]+)\b/i);
-  if (link) return link[1];
-  const id = text.match(/\bMeeting\s*ID\s*[:#-]?\s*([\d\s-]{8,16})/i);
-  if (id) return `ID ${id[1].replace(/\s+/g, '')}`;
-  const token = text.match(/\bToken\s*(?:No\.?)?\s*[:#-]?\s*([A-Z0-9]{1,8})\b/i);
-  if (token) return `TOKEN ${token[1].toUpperCase()}`;
-  const room = text.match(/\b(?:Conference\s*)?Room\s*[:#-]?\s*([A-Z0-9]{1,6})\b/i);
-  if (room) return `ROOM ${room[1].toUpperCase()}`;
-  return '';
-}
-
-function extractShoppingItems(text) {
-  const cleaned = text
-    .replace(/^(?:grocery|supermarket|pharmacy|hardware|stationery|fruit|kitchen|weekend|gym)?\s*(?:shopping|market|store|pickup|packing|bag)?\s*(?:list|items|checklist)\s*[:#-]?\s*/i, '')
-    .replace(/^buy\s+/i, '');
-  const parts = cleaned
-    .split(/[,;\n•]+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 2);
-  if (parts.length >= 2) return parts.slice(0, 6);
-  // Space-separated list fallback
-  const words = cleaned.split(/\s+/).filter((w) => w.length >= 3);
-  return words.slice(0, 6);
-}
-
 function normalizeIsoDateAndTime(dt) {
   let dueDate = null;
   let dueTime = null;
@@ -332,138 +233,124 @@ function normalizeIsoDateAndTime(dt) {
   return { dueDate, dueTime };
 }
 
-export function extractDocumentFeatures({ text, filename = '' }) {
-  const { docClassifier, salienceClassifier } = getModels();
-  const salientLines = filterSalientLines(text, salienceClassifier);
-  const cleanText = salientLines.join('\n');
+function inferOpenCategory(text, docPred, filename) {
+  // If trained classifier is confident, use it; otherwise infer openly from document header/filename
+  if (docPred.confidence >= 0.55) {
+    return docPred.label;
+  }
+  const combined = `${filename} ${text.slice(0, 600)}`.toLowerCase();
+  if (/\b(rx|prescription|mg\b|tablet|capsule|dosage|clinic|hospital|diagnosis)\b/.test(combined)) {
+    return 'medical';
+  }
+  if (/\b(admit\s*card|exam|hall\s*ticket|roll\s*no|semester|timetable|syllabus)\b/.test(combined)) {
+    return 'academic';
+  }
+  if (/\b(tracking|waybill|shipped|courier|dispatched|parcel|delivery)\b/.test(combined)) {
+    return 'shipping';
+  }
+  if (/\b(policy|insurance|premium|sum\s*assured|nominee|warranty)\b/.test(combined)) {
+    return 'policy';
+  }
+  if (/\b(resume|curriculum\s*vitae|experience|skills|education)\b/.test(combined)) {
+    return 'resume';
+  }
+  return docPred.label || 'document';
+}
 
-  // Classify on raw text snippet (preserves header cues like TAX INVOICE / RESUME / MEMO)
-  const docPred = docClassifier.predict(String(text || '').slice(0, 4000) || cleanText);
-  const category = docPred.label;
-
-  const categoryTitles = {
-    bus: 'Bus Ticket',
-    train: 'Train Ticket',
-    flight: 'Flight Ticket',
-    hotel: 'Hotel Booking',
-    event: 'Event Ticket',
-    meeting: 'Meeting',
-    invoice: 'Invoice',
-    receipt: 'Receipt',
-    bill: 'Bill Due',
-    shopping: 'Shopping List',
-    general: 'Document',
-  };
-
-  const dt = extractDateTime(salientLines, cleanText);
-  let title = categoryTitles[category] || 'Document';
-  const detailLines = [];
+/**
+ * Extracts compact, high-signal facts from ANY document without limiting to fixed categories.
+ */
+function extractUniversalHighlights(lines, ranked, fullText) {
+  const highlights = [];
   const cardCandidates = [];
-  const details = {};
 
-  if (['bus', 'train', 'flight', 'hotel', 'event'].includes(category)) {
-    const route = extractRoute(cleanText) || extractRoute(text);
-    const seatOrGate = extractSeatOrGate(cleanText, salientLines);
-    const pnr = extractPnr(cleanText);
-    const price = extractPrice(cleanText);
-    const boarding = extractBoardingPoint(salientLines);
-    const code = extractFlightOrTrainCode(cleanText, category);
+  // 1. Route / Origin-Destination if clearly present
+  const routeM =
+    fullText.match(/\b([A-Z][a-zA-Z]{2,14})\s*(?:->|-|to)\s*([A-Z][a-zA-Z]{2,14})(?=\s+on\b|\s*,|\s*$|\s+\d)/) ||
+    fullText.match(/\b([A-Z]{3})\s*(?:->|-|TO)\s*([A-Z]{3})\b/);
+  if (
+    routeM &&
+    !/^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun|ac|non|net|tax)$/i.test(routeM[1])
+  ) {
+    const route = `${routeM[1]} -> ${routeM[2]}`;
+    highlights.push(`Route: ${route}`);
+    cardCandidates.push(shortenForOled(route));
+  }
 
-    if (route) title = `${route} (${categoryTitles[category]})`;
-    else if (code) title = `${code} ${categoryTitles[category]}`;
+  // 2. Primary Date & Time
+  const dt = extractDateTime(lines, fullText);
+  if (dt.date || dt.time) {
+    const dtStr = [dt.date, dt.time].filter(Boolean).join(' ');
+    highlights.push(`Date/Time: ${dtStr}`);
+    const compactDt = [
+      dt.date ? dt.date.replace(/\/\d{4}$/, '') : '',
+      dt.time ? dt.time.replace(/\s+(AM|PM)$/, '$1') : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    cardCandidates.push(shortenForOled(compactDt));
+  }
 
-    if (route) detailLines.push(`Route: ${route}`);
-    if (code) detailLines.push(`Code: ${code}`);
-    if (dt.date || dt.time) detailLines.push(`Departure: ${[dt.date, dt.time].filter(Boolean).join(' ')}`);
-    if (seatOrGate) detailLines.push(`Seat/Gate: ${seatOrGate}`);
-    if (boarding) detailLines.push(`Boarding: ${boarding}`);
-    if (pnr) detailLines.push(`Ref: ${pnr}`);
-    if (price) detailLines.push(`Fare: ${price}`);
+  // 3. Key-Value pairs & universal identifiers (PNR, Invoice, Tracking, Seat, SSID, Token, Amount)
+  const kvPatterns = [
+    { label: 'Ref', re: /\b(?:PNR\s*(?:No\.?)?|Ticket\s*(?:No|Number)|Invoice\s*(?:No\.?|Number|#)|Tracking\s*(?:ID|No)|Order\s*(?:ID|No|#)|Booking\s*(?:ID|Ref|PIN)|Policy\s*(?:No\.?|#)|Roll\s*(?:No\.?)|Consumer\s*(?:No\.?)|Account\s*(?:ID|No\.?))\s*[:#-]?\s*([A-Z0-9-]{4,18})\b/i },
+    { label: 'Seat/Gate', re: /\b(Coach\s*[A-Z0-9]{1,4}\s*(?:Seat|Berth)\s*[A-Z0-9]{1,4}|(?:Seat|Gate|Platform|Room|Screen|Token)\s*(?:No\.?)?\s*[:#-]?\s*[A-Z0-9]{1,6})\b/i },
+    { label: 'Wi-Fi', re: /\b(?:(?:Network\s+)?SSID|Network)\s*[:#-]?\s*([A-Za-z0-9_.-]{3,24})/i },
+    { label: 'Pass', re: /\b(?:Pass(?:word)?|Pass\s*Key|Passcode|PIN)\s*[:#-]?\s*(\S{4,24})/i },
+    { label: 'Amount', re: /\b(?:Grand\s*Total|Total\s*(?:Amount|Due|Payable|Paid)?|Net\s*Payable|Amount\s*(?:Due|Payable)?|Fare|Price)\s*[:#-]?\s*((?:Rs\.?|INR|₹|\$|€)\s*[0-9,]+(?:\.\d{1,2})?)/i },
+  ];
 
-    if (route) cardCandidates.push(shortenForOled(route));
-    else if (code) cardCandidates.push(shortenForOled(code));
-    if (dt.date || dt.time) {
-      const compactDt = [
-        dt.date ? dt.date.replace(/\/\d{4}$/, '') : '',
-        dt.time ? dt.time.replace(/\s+(AM|PM)$/, '$1') : '',
-      ].filter(Boolean).join(' ');
-      cardCandidates.push(shortenForOled(compactDt));
-    }
-    if (seatOrGate) cardCandidates.push(shortenForOled(seatOrGate));
-    if (pnr) cardCandidates.push(shortenForOled(pnr));
-    if (price) cardCandidates.push(shortenForOled(price));
-
-    Object.assign(details, { route: route || null, code: code || null, date: dt.date || null, time: dt.time || null, seatOrGate: seatOrGate || null, boarding: boarding || null, pnr: pnr || null, price: price || null });
-  } else if (['invoice', 'receipt', 'bill'].includes(category)) {
-    const refNo = extractInvoiceOrBillRef(cleanText);
-    const amount = extractPrice(cleanText);
-    const vendor = salientLines.find((l) => l.length >= 3 && l.length <= 42 && !/^(?:tax\s*invoice|receipt|bill)$/i.test(l)) || '';
-
-    if (vendor && !/\d{5,}/.test(vendor)) title = `${vendor} (${categoryTitles[category]})`;
-    if (vendor) detailLines.push(`Issuer: ${vendor}`);
-    if (refNo) detailLines.push(`Ref: ${refNo}`);
-    if (amount) detailLines.push(`Amount: ${amount}`);
-    if (dt.date || dt.time) detailLines.push(`Due/Date: ${[dt.date, dt.time].filter(Boolean).join(' ')}`);
-
-    cardCandidates.push(shortenForOled(vendor || categoryTitles[category]));
-    if (amount) cardCandidates.push(shortenForOled(amount));
-    if (dt.date) cardCandidates.push(shortenForOled(`DUE ${dt.date.replace(/\/\d{4}$/, '')}`));
-    if (refNo) cardCandidates.push(shortenForOled(refNo));
-
-    Object.assign(details, { vendor: vendor || null, refNo: refNo || null, amount: amount || null, date: dt.date || null });
-  } else if (category === 'meeting') {
-    const meetingInfo = extractMeetingInfo(cleanText);
-    const topic = salientLines[0] || 'Meeting';
-    title = topic.length <= 48 ? topic : 'Meeting';
-
-    detailLines.push(`Topic: ${topic}`);
-    if (dt.date || dt.time) detailLines.push(`Time: ${[dt.date, dt.time].filter(Boolean).join(' ')}`);
-    if (meetingInfo) detailLines.push(`Access: ${meetingInfo}`);
-
-    cardCandidates.push(shortenForOled(topic));
-    if (dt.date || dt.time) cardCandidates.push(shortenForOled([dt.date, dt.time].filter(Boolean).join(' ')));
-    if (meetingInfo) cardCandidates.push(shortenForOled(meetingInfo));
-
-    Object.assign(details, { topic, meetingInfo: meetingInfo || null, date: dt.date || null, time: dt.time || null });
-  } else if (category === 'shopping') {
-    const items = extractShoppingItems(cleanText);
-    if (items.length > 0) detailLines.push(`Items: ${items.join(', ')}`);
-    for (const item of items.slice(0, 3)) {
-      cardCandidates.push(shortenForOled(item));
-    }
-    Object.assign(details, { items });
-  } else {
-    // General documents: memos, emails, resumes, study notes, Wi-Fi, reminders
-    const wifiPass = cleanText.match(/\b(?:Pass(?:word)?|Pass\s*Key)\s*[:#-]?\s*(\S{4,24})/i);
-    const ssid = cleanText.match(/\b(?:(?:Network\s+)?SSID|Network)\s*[:#-]?\s*([A-Za-z0-9_.-]{3,24})/i);
-    const firstLine = salientLines[0] || filename || 'Note';
-    title = firstLine.length <= 48 ? firstLine : `${firstLine.slice(0, 45)}...`;
-
-    if (ssid) detailLines.push(`Wi-Fi: ${ssid[1]}`);
-    if (wifiPass) detailLines.push(`Password: ${wifiPass[1]}`);
-    if (dt.date || dt.time) detailLines.push(`When: ${[dt.date, dt.time].filter(Boolean).join(' ')}`);
-    for (const l of salientLines.slice(0, 5)) {
-      if (!detailLines.includes(l)) detailLines.push(l);
-    }
-
-    if (ssid) cardCandidates.push(shortenForOled(`WIFI ${ssid[1]}`));
-    if (wifiPass) cardCandidates.push(shortenForOled(`PASS ${wifiPass[1]}`));
-    if (dt.date || dt.time) cardCandidates.push(shortenForOled([dt.date, dt.time].filter(Boolean).join(' ')));
-    for (const l of salientLines) {
-      if (cardCandidates.length >= 3) break;
-      cardCandidates.push(shortenForOled(l));
+  for (const { label, re } of kvPatterns) {
+    const m = fullText.match(re);
+    if (m && m[1]) {
+      const val = m[1].trim();
+      if (label === 'Seat/Gate' && /\b(?:no|is|on|basis|allowed)\b$/i.test(val)) continue;
+      const entry = `${label}: ${val}`;
+      if (!highlights.some((h) => h.includes(val))) {
+        highlights.push(entry);
+      }
+      cardCandidates.push(shortenForOled(label === 'Amount' || label === 'Seat/Gate' ? val : `${label.toUpperCase()} ${val}`));
     }
   }
 
-  const summaryNotes =
-    detailLines.length > 0 ? detailLines.join('\n') : salientLines.slice(0, 6).join('\n');
+  // 4. Fill remaining summary & cards from top ML-ranked salient lines (open-domain!)
+  for (const item of ranked) {
+    if (highlights.length >= 6 && cardCandidates.length >= 3) break;
+    const clean = item.line;
+    if (highlights.length < 6 && !highlights.some((h) => h.toLowerCase().includes(clean.toLowerCase().slice(0, 18)))) {
+      highlights.push(clean);
+    }
+    if (cardCandidates.length < 5) {
+      cardCandidates.push(shortenForOled(clean));
+    }
+  }
+
+  return { dt, highlights, cardCandidates };
+}
+
+export function extractDocumentFeatures({ text, filename = '' }) {
+  const { docClassifier, salienceClassifier } = getModels();
+  const lines = cleanRawLines(text);
+  const cleanText = lines.join('\n');
+
+  const docPred = docClassifier.predict(String(text || '').slice(0, 4000) || cleanText);
+  const category = inferOpenCategory(cleanText, docPred, filename);
+  const ranked = rankLinesOpenDomain(lines, salienceClassifier);
+
+  const { dt, highlights, cardCandidates } = extractUniversalHighlights(lines, ranked, cleanText || text);
+
+  // Pick a clean, human-readable title from top header/ranked line or filename
+  const headerCandidate = lines.find((l) => l.length >= 4 && l.length <= 52 && !/^\d+$/.test(l));
+  const title = headerCandidate || (filename ? filename.replace(/\.[^.]+$/, '') : 'Document');
+
+  const summaryNotes = highlights.slice(0, 6).join('\n');
 
   const glanceCards = [];
   for (const c of cardCandidates) {
     if (c && !glanceCards.includes(c)) glanceCards.push(c);
     if (glanceCards.length === 3) break;
   }
-  const fallbacks = [shortenForOled(title), shortenForOled(salientLines[0] || filename || 'TASK READY'), 'CHECK NOTEE APP'];
+  const fallbacks = [shortenForOled(title), shortenForOled(lines[0] || filename || 'TASK READY'), 'CHECK NOTEE APP'];
   for (const fb of fallbacks) {
     if (glanceCards.length === 3) break;
     if (fb && !glanceCards.includes(fb)) glanceCards.push(fb);
@@ -471,7 +358,8 @@ export function extractDocumentFeatures({ text, filename = '' }) {
   while (glanceCards.length < 3) glanceCards.push('CHECK NOTEE APP');
 
   const { dueDate, dueTime } = normalizeIsoDateAndTime(dt);
-  const priority = ['bus', 'train', 'flight', 'bill', 'invoice'].includes(category) ? 'high' : 'medium';
+  const isUrgent = Boolean(dueDate || dueTime || /\b(urgent|due|boarding|departure|deadline|exam|appointment)\b/i.test(cleanText));
+  const priority = isUrgent ? 'high' : 'medium';
 
   return {
     category,
@@ -479,10 +367,14 @@ export function extractDocumentFeatures({ text, filename = '' }) {
     title,
     summaryNotes,
     glanceCards,
-    details,
+    details: {
+      date: dt.date || null,
+      time: dt.time || null,
+      topHighlights: highlights.slice(0, 4),
+    },
     dueDate,
     dueTime,
     priority,
-    modelSource: 'local_ml',
+    modelSource: 'local_ml_open',
   };
 }

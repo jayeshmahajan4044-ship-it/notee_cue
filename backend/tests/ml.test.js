@@ -29,7 +29,7 @@ test('extractDocumentFeatures classifies bus ticket and ignores cancellation noi
   });
 
   assert.equal(res.category, 'bus');
-  assert.equal(res.modelSource, 'local_ml');
+  assert.equal(res.modelSource, 'local_ml_open');
   assert.equal(res.glanceCards.length, 3);
   for (const c of res.glanceCards) {
     assert.ok(c.length >= 1 && c.length <= 21, `Card too long: ${c}`);
@@ -55,7 +55,35 @@ test('extractDocumentFeatures extracts invoice without travel fields (no seat/bo
   assert.equal(res.glanceCards.length, 3);
   assert.ok(!res.summaryNotes.includes('Seat/Gate'));
   assert.ok(!res.summaryNotes.includes('Boarding'));
-  assert.ok(res.summaryNotes.includes('RS 29500'));
+  assert.ok(res.summaryNotes.includes('29500'));
+});
+
+test('extractDocumentFeatures handles unseen open-domain documents (medical prescription & exam admit card)', () => {
+  const rx = extractDocumentFeatures({
+    filename: 'prescription.txt',
+    text: [
+      'Apollo Clinic Medical Prescription',
+      'Dr. A. Mehta (MD)',
+      'Tab Augmentin 625mg - 1 tab twice daily for 5 days',
+      'Follow-up Appointment: 28/12/2026 10:30 AM',
+      'Token: 19',
+    ].join('\n'),
+  });
+  assert.equal(rx.glanceCards.length, 3);
+  assert.ok(rx.summaryNotes.includes('28/12/2026'));
+
+  const exam = extractDocumentFeatures({
+    filename: 'admit_card.pdf',
+    text: [
+      'University Semester Exam Admit Card',
+      'Roll No: CS2026042',
+      'Exam Date: 05/01/2027 09:30 AM',
+      'Venue: Main Hall Room 302',
+    ].join('\n'),
+  });
+  assert.equal(exam.glanceCards.length, 3);
+  assert.ok(exam.summaryNotes.includes('CS2026042'));
+  assert.equal(exam.dueDate, '2027-01-05');
 });
 
 test('extractDocumentFeatures extracts meeting without fare or seat', () => {
