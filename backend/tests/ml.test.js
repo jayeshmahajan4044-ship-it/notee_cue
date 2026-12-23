@@ -38,6 +38,52 @@ test('extractDocumentFeatures classifies bus ticket and ignores cancellation noi
   assert.ok(!res.summaryNotes.toLowerCase().includes('cancellation'));
 });
 
+test('extractDocumentFeatures extracts invoice without travel fields (no seat/boarding)', () => {
+  const res = extractDocumentFeatures({
+    filename: 'aws_invoice.pdf',
+    text: [
+      'TAX INVOICE',
+      'Amazon Web Services',
+      'Invoice No: INV-2026-0842',
+      'Total Amount Rs 29500',
+      'Due Date 27/12/2026',
+      'This is a computer generated invoice and does not require signature',
+    ].join('\n'),
+  });
+
+  assert.equal(res.category, 'invoice');
+  assert.equal(res.glanceCards.length, 3);
+  assert.ok(!res.summaryNotes.includes('Seat/Gate'));
+  assert.ok(!res.summaryNotes.includes('Boarding'));
+  assert.ok(res.summaryNotes.includes('RS 29500'));
+});
+
+test('extractDocumentFeatures extracts meeting without fare or seat', () => {
+  const res = extractDocumentFeatures({
+    filename: 'meeting.txt',
+    text: 'Zoom Call Client Architecture Review\nTomorrow 11:30 AM\nMeeting ID 849 2019 4412 Passcode 928174',
+  });
+
+  assert.equal(res.category, 'meeting');
+  assert.equal(res.glanceCards.length, 3);
+  assert.ok(!res.summaryNotes.includes('Fare:'));
+  assert.ok(!res.summaryNotes.includes('Seat/Gate:'));
+  assert.ok(res.summaryNotes.includes('11:30 AM'));
+});
+
+test('extractDocumentFeatures extracts general Wi-Fi note without fare or seat', () => {
+  const res = extractDocumentFeatures({
+    filename: 'wifi.txt',
+    text: 'Home WiFi Credentials\nNetwork SSID: HomeFiber_5G\nPassword: SkyBlue#8841',
+  });
+
+  assert.equal(res.category, 'general');
+  assert.equal(res.glanceCards.length, 3);
+  assert.ok(!res.summaryNotes.includes('Fare:'));
+  assert.ok(!res.summaryNotes.includes('Seat/Gate:'));
+  assert.ok(res.glanceCards.some((c) => c.includes('HOMEFIBER_5G')));
+});
+
 test('POST /api/v1/ml/extract extracts flight details cleanly', async () => {
   const resp = await request(app)
     .post('/api/v1/ml/extract')

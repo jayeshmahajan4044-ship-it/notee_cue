@@ -49,6 +49,27 @@ export function tokenizeWithFeatures(text) {
   if (/\b\d{5}\b/.test(raw) && /\b(?:train|express|rajdhani|shatabdi|irctc|coach|berth)\b/i.test(raw)) {
     tokens.push('__META_TRAIN_NO__');
   }
+  if (/\b(?:tax\s*invoice|purchase\s*order|proforma|commercial\s*invoice|gstin|subtotal|bill\s*to|invoice\s*(?:no|number|#))\b/i.test(raw)) {
+    tokens.push('__META_INVOICE__');
+  }
+  if (/\b(?:pos\s*receipt|cash\s*memo|grand\s*total|net\s*payable|paid\s*via|qty|supermarket|mart|pharmacy|store\s*#)\b/i.test(raw)) {
+    tokens.push('__META_RECEIPT__');
+  }
+  if (/\b(?:electricity\s*bill|broadband|postpaid|credit\s*card|consumer\s*no|piped\s*gas|maintenance\s*bill|due\s*date)\b/i.test(raw)) {
+    tokens.push('__META_BILL__');
+  }
+  if (/\b(?:google\s*meet|zoom|microsoft\s*teams|meeting\s*id|passcode|standup|appointment|doctor|opd|token)\b/i.test(raw)) {
+    tokens.push('__META_MEETING__');
+  }
+  if (/\b(?:shopping\s*list|checklist|groceries|supermarket\s*items|packing\s*checklist|buy\s+)\b/i.test(raw)) {
+    tokens.push('__META_SHOPPING__');
+  }
+  if (/\b(?:check-?in|check-?out|hotel|resort|hostel|deluxe\s*room|king\s*room)\b/i.test(raw)) {
+    tokens.push('__META_HOTEL__');
+  }
+  if (/\b(?:bookmyshow|ticketmaster|showtime|screen\s*\d|audi\s*\d|stadium|concert|festival|wristband)\b/i.test(raw)) {
+    tokens.push('__META_EVENT__');
+  }
   if (/\bcancel|cancellation|refund|cashback|wallet|terms|conditions|gst|helpline|support|redbuddy|wkhtmltopdf|adobe\b/i.test(raw)) {
     tokens.push('__META_NOISE_KW__');
   }

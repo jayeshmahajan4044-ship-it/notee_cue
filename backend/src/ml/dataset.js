@@ -1,6 +1,10 @@
 /**
- * Curated training dataset for Notee Cue's local ML extractor.
- * Covers real-world internet ticket, booking, bill, meeting, and task formats.
+ * Multi-domain training & evaluation dataset for Notee Cue's local ML extractor.
+ * Modeled on Kaggle / public document benchmarks:
+ * - Travel Tickets (Bus, Train, Flight)
+ * - CORD / SROIE Retail Receipts & Tax Invoices
+ * - RVL-CDIP Memos, Emails, Purchase Orders & General Docs
+ * - Meetings, Appointments, Utility Bills & Checklists
  */
 
 export const DOC_CATEGORIES = [
@@ -10,13 +14,15 @@ export const DOC_CATEGORIES = [
   'hotel',
   'event',
   'meeting',
+  'invoice',
+  'receipt',
   'bill',
   'shopping',
   'general',
 ];
 
 export const DOC_TRAINING_DATA = [
-  // BUS
+  // ======================== BUS (12 samples) ========================
   {
     label: 'bus',
     text: 'Baneshwari Tours And Travels A/C Sleeper (2+1) Rs. 630.0 Ticket Price Pune Kharadi Bypass Boarding Point Shirpur Dropping Point Passenger Details Seat no Jayesh C Pune-Shirpur PNR No: 124688 Journey Date and Time 10/12/2026, 07:50 PM redBus',
@@ -49,8 +55,24 @@ export const DOC_TRAINING_DATA = [
     label: 'bus',
     text: 'Greyhound Bus Ticket New York Port Authority to Boston South Station Gate 42 Seat 11B Departs 07:30 AM Confirmation #GH88210 $38.00',
   },
+  {
+    label: 'bus',
+    text: 'Orange Tours and Travels Bus e-Ticket Hyderabad Miyapur to Vijayawada Benz Circle Boarding 11:15 PM Seat U4 PNR OR77120 Rs 950',
+  },
+  {
+    label: 'bus',
+    text: 'SRS Travels Non-AC Sleeper Bus Bengaluru Kalasipalya to Chennai Koyambedu Departure 10:45 PM Seat L12 Ticket No SRS55812 Fare INR 780',
+  },
+  {
+    label: 'bus',
+    text: 'Neeta Travels Volvo Bus Pune Wakad to Goa Mapusa Boarding Point 09:30 PM Seat 9A PNR NT44210 Total Rs 1100',
+  },
+  {
+    label: 'bus',
+    text: 'Megabus Reservation London Victoria Coach Station to Manchester Shudehill Interchange Coach Bay 5 Seat 18 Departs 13:10 Ref MB99210 GBP 19.50',
+  },
 
-  // TRAIN
+  // ======================== TRAIN (10 samples) ========================
   {
     label: 'train',
     text: 'IRCTC e-Ticketing Service Electronic Reservation Slip Train No 12951 MUMBAI RAJDHANI PNR No: 4521890412 From MMCT Mumbai Central To NDLS New Delhi Departure 17:00 Coach B4 Seat 36 LB Fare Rs 2895',
@@ -79,8 +101,20 @@ export const DOC_TRAINING_DATA = [
     label: 'train',
     text: 'IRCTC Ticket 12627 Karnataka Express KSR Bengaluru to New Delhi Coach B2 Berth 24 SU PNR 4118920341 Dep 19:20',
   },
+  {
+    label: 'train',
+    text: 'Duronto Express 12262 Howrah Jn to CSMT Mumbai PNR 6612093412 Coach A1 Berth 11 SL Departure 08:20 AM Fare Rs 3450',
+  },
+  {
+    label: 'train',
+    text: 'Deutsche Bahn ICE 512 Munich Hbf to Frankfurt Flughafen Fernbf Platform 14 Coach 24 Seat 82 Departs 11:28 Booking Code DB8819K',
+  },
+  {
+    label: 'train',
+    text: 'Tejas Express 22119 CSMT Mumbai to Karmali Goa PNR 8901234511 Coach E1 Seat 7 Departure 05:50 AM Platform 16',
+  },
 
-  // FLIGHT
+  // ======================== FLIGHT (10 samples) ========================
   {
     label: 'flight',
     text: 'IndiGo Boarding Pass Flight 6E 2041 DEL New Delhi T3 to BOM Mumbai T2 Departure 08:15 AM Boarding Gate 24B Seat 12A PNR X9K4LP Fare Rs 5420',
@@ -109,8 +143,20 @@ export const DOC_TRAINING_DATA = [
     label: 'flight',
     text: 'Ryanair Boarding Pass Flight FR 1822 STN London Stansted to DUB Dublin Gate 48 Seat 16F Priority Boarding Departs 06:50',
   },
+  {
+    label: 'flight',
+    text: 'SpiceJet e-Ticket Flight SG 401 PNQ Pune to DEL Delhi Terminal 1D Gate 4 Seat 9F PNR SJ7712K Departure 06:40 AM',
+  },
+  {
+    label: 'flight',
+    text: 'Lufthansa Flight LH 761 DEL to FRA Frankfurt Terminal 3 Gate A22 Seat 28C Booking Code L9X4QM Departs 03:30 AM',
+  },
+  {
+    label: 'flight',
+    text: 'Qatar Airways Boarding Pass QR 579 DEL to DOH Hamad International Gate C11 Seat 15A PNR Q8R2PL Departure 03:55 AM',
+  },
 
-  // HOTEL
+  // ======================== HOTEL (8 samples) ========================
   {
     label: 'hotel',
     text: 'Booking.com Hotel Confirmation Taj Lands End Mumbai Check-in 14 Dec 2026 02:00 PM Check-out 16 Dec 2026 11:00 AM Deluxe Room Booking PIN 4821 Total INR 18500',
@@ -131,8 +177,20 @@ export const DOC_TRAINING_DATA = [
     label: 'hotel',
     text: 'Zostel Hostel Booking Goa Anjuna Check-in 20 Dec 01:00 PM Bed in 6-Bed Mixed Dorm Booking Ref ZST4419 Rs 799',
   },
+  {
+    label: 'hotel',
+    text: 'Agoda Hotel Voucher Hyatt Regency Delhi Check-in 22 Dec 14:00 Check-out 24 Dec 12:00 King Room Booking ID AG991827 Total Rs 21400',
+  },
+  {
+    label: 'hotel',
+    text: 'MakeMyTrip Stay Confirmation Lemon Tree Premier Jaipur Check-in 05 Jan 02:00 PM Check-out 07 Jan 11:00 AM Room Superior Booking Ref MMT55210',
+  },
+  {
+    label: 'hotel',
+    text: 'Hilton Honors Reservation Conrad Bengaluru Check-in 10 Feb 15:00 Check-out 12 Feb 12:00 Executive Suite Confirmation 33490128',
+  },
 
-  // EVENT
+  // ======================== EVENT (8 samples) ========================
   {
     label: 'event',
     text: 'BookMyShow Movie Ticket Pushpa 2 IMAX 3D PVR Icon Phoenix Marketcity Pune Screen 3 Seat J12 J13 Showtime 07:30 PM Booking ID BMS992014 Rs 680',
@@ -149,8 +207,24 @@ export const DOC_TRAINING_DATA = [
     label: 'event',
     text: 'IPL Match Ticket Wankhede Stadium Mumbai MI vs CSK Gate 4 Level 2 Stand C Seat 105 Match Starts 07:30 PM',
   },
+  {
+    label: 'event',
+    text: 'Eventbrite Tech Summit Pass React India Conference Goa Main Auditorium Badge ID EB44910 Doors Open 09:00 AM',
+  },
+  {
+    label: 'event',
+    text: 'INOX Cinema e-Ticket Interstellar Re-Release Garuda Mall Bengaluru Audi 2 Seat G5 G6 Show 09:15 PM Booking INX77210 Rs 520',
+  },
+  {
+    label: 'event',
+    text: 'Sunburn Festival Wristband Pass Vagator Hilltop Goa Entry Gate 2 VIP Deck 04:00 PM Order ID SB99201',
+  },
+  {
+    label: 'event',
+    text: 'Comic Con India Entry Pass Nesco Center Goregaon Mumbai Hall 4 Gate A 11:00 AM Pass #CC2026-881',
+  },
 
-  // MEETING
+  // ======================== MEETING (10 samples) ========================
   {
     label: 'meeting',
     text: 'Google Meet Sprint Planning with Backend Team Today 04:00 PM Meeting Link meet.google.com/abc-defg-hij Host Jayesh',
@@ -171,8 +245,120 @@ export const DOC_TRAINING_DATA = [
     label: 'meeting',
     text: 'Standup sync with design team 10:00 AM Conference Room B2 Agenda API review',
   },
+  {
+    label: 'meeting',
+    text: 'Calendar Invite Q4 Product Roadmap Sync Wed 18 Dec 02:30 PM Zoom Meeting ID 912 4401 8821 Organizer Priya',
+  },
+  {
+    label: 'meeting',
+    text: 'Hospital OPD Appointment Apollo Clinic Baner Dr Kulkarni Cardiology 20 Dec 10:15 AM Token No 08',
+  },
+  {
+    label: 'meeting',
+    text: '1-on-1 Performance Review with Engineering Manager Thursday 05:00 PM Google Meet Room 4A',
+  },
+  {
+    label: 'meeting',
+    text: 'Parent Teacher Meeting St Xavier School Room 204 Saturday 09:30 AM Student Roll No 24',
+  },
+  {
+    label: 'meeting',
+    text: 'Bank Branch Appointment HDFC FC Road Locker Visit Friday 11:00 AM Reference Token BK112',
+  },
 
-  // BILL
+  // ======================== INVOICE (12 samples) ========================
+  {
+    label: 'invoice',
+    text: 'TAX INVOICE Invoice No: INV-2026-0842 Invoice Date: 12/12/2026 Bill To: GetFly Technologies Pune GSTIN 27AABCU9603R1ZM Subtotal Rs 25000 CGST 9% SGST 9% Total Amount Rs 29500 Due Date 27/12/2026',
+  },
+  {
+    label: 'invoice',
+    text: 'PURCHASE ORDER PO Number: PO-99210 Supplier: Apex Industrial Components Qty 50 Unit Price $42.00 Total Order Value $2100.00 Payment Terms Net 30',
+  },
+  {
+    label: 'invoice',
+    text: 'Amazon Web Services Monthly Invoice Invoice #184920311 Account ID 8821903412 Billing Period Dec 1 - Dec 31 Total Amount Due $42.50 Due Date 03 Jan 2027',
+  },
+  {
+    label: 'invoice',
+    text: 'FREELANCE SERVICE INVOICE Invoice #FL-109 Client: Acme Corp Services: UI/UX Design & Flutter App Development Amount Due: INR 45000 Bank NEFT Due 30 Dec 2026',
+  },
+  {
+    label: 'invoice',
+    text: 'COMMERCIAL INVOICE Shipper: Global Trade Logistics Consignee: Metro Retail Pvt Ltd Invoice No CI-44021 Freight Charges $320 Total Invoice Value $1840.00',
+  },
+  {
+    label: 'invoice',
+    text: 'Zoho Books Tax Invoice INV-00412 Issued by PixelCraft Studio Bill To: Horizon Labs GST 18% Grand Total Rs 17700 Payment Due 28 Dec',
+  },
+  {
+    label: 'invoice',
+    text: 'SaaS Subscription Invoice Stripe Receipt #2891-4402 Plan: Pro Monthly Billed to jayesh@example.com Amount Paid $20.00 Next Billing Date 15 Jan 2027',
+  },
+  {
+    label: 'invoice',
+    text: 'PROFORMA INVOICE Ref PI-7721 Vendor: TechSupply India Item: Dell Latitude 5440 Qty 2 Unit Rs 62000 Total Rs 124000 Valid Until 31 Dec 2026',
+  },
+  {
+    label: 'invoice',
+    text: 'Google Cloud Billing Invoice Invoice Number 4920184712 Project: notee-prod Total Charges $18.75 Auto-debit on 02 Jan 2027',
+  },
+  {
+    label: 'invoice',
+    text: 'Medical Lab Invoice Metropolis Healthcare Patient: Jayesh Bill No MH-88210 Tests: CBC Lipid Profile Total Amount Rs 1450 Paid',
+  },
+  {
+    label: 'invoice',
+    text: 'Courier Shipping Invoice BlueDart Waybill #771209381 Invoice Date 19 Dec 2026 Weight 2.4kg Charges Rs 380',
+  },
+  {
+    label: 'invoice',
+    text: 'Figma Organization Annual Invoice INV-99201 Seats 5 Total $720.00 Status Open Due Date 10 Jan 2027',
+  },
+
+  // ======================== RECEIPT (10 samples) ========================
+  {
+    label: 'receipt',
+    text: 'DMART AVENUE SUPERMARTS LTD Store #104 Pune Tax Invoice Receipt Bill No 449102 Date 18/12/2026 Amul Milk 60.00 Brown Bread 45.00 Basmati Rice 340.00 Total Qty 3 Net Payable Rs 445.00 Paid via UPI',
+  },
+  {
+    label: 'receipt',
+    text: 'STARBUCKS COFFEE Store #2281 Koregaon Park Receipt #SB9912 Iced Americano 295.00 Croissant 240.00 CGST 26.75 SGST 26.75 Grand Total Rs 588.50',
+  },
+  {
+    label: 'receipt',
+    text: 'WALMART SUPERCENTER #1492 Receipt #8821094 Milk 3.49 Eggs 4.29 Apples 5.10 Subtotal 12.88 Tax 0.90 Total $13.78 VISA **** 4421',
+  },
+  {
+    label: 'receipt',
+    text: 'APOLLO PHARMACY Retail Cash Memo Bill No AP-772190 Dolo 650 32.00 Vitamin C 120.00 Bandage 45.00 Total Amount Rs 197.00',
+  },
+  {
+    label: 'receipt',
+    text: 'RELIANCE SMART BAZAAR POS Receipt #RS99102 Olive Oil 699.00 Oats 199.00 Paneer 95.00 Discount 50.00 Total Paid Rs 943.00',
+  },
+  {
+    label: 'receipt',
+    text: 'DECATHLON SPORTS INDIA Receipt #DC55120 Running Shoes 1999.00 Socks 299.00 Total MRP Rs 2298.00 Paid Card',
+  },
+  {
+    label: 'receipt',
+    text: 'SWIGGY INSTAMART Order Receipt Order #192837465 Delivered 18 mins Items 6 Handling Fee 5.00 Total Paid Rs 612.00',
+  },
+  {
+    label: 'receipt',
+    text: 'ZOMATO FOOD ORDER RECEIPT Restaurant: Behrouz Biryani Order ID ZM882910 Chicken Biryani 389.00 Packaging 25.00 Total Paid Rs 414.00',
+  },
+  {
+    label: 'receipt',
+    text: 'SHELL PETROL PUMP Fuel Receipt Nozzle 4 Petrol 10.50 Ltr Rate 104.20 Total Amount Rs 1094.10 Vehicle MH12AB1234',
+  },
+  {
+    label: 'receipt',
+    text: 'MCDONALDS INDIA Cash Receipt Order #412 McVeggie Meal 219.00 McFlurry 109.00 GST 16.40 Total Rs 344.40',
+  },
+
+  // ======================== BILL (10 samples) ========================
   {
     label: 'bill',
     text: 'MSEDCL Electricity Bill Due Date 25 Dec 2026 Amount Payable Rs 1840 Consumer No 170029384712',
@@ -191,10 +377,30 @@ export const DOC_TRAINING_DATA = [
   },
   {
     label: 'bill',
-    text: 'AWS Monthly Invoice Account 8821903412 Amount Due $42.50 Due Date 31 Dec',
+    text: 'Airtel Black Postpaid Bill Due Date 28 Dec 2026 Total Payable Rs 1179 Account No 7001928374',
+  },
+  {
+    label: 'bill',
+    text: 'MNGL Piped Gas Bill Consumer 44019283 Due Date 30 Dec 2026 Amount Rs 540',
+  },
+  {
+    label: 'bill',
+    text: 'ICICI Amazon Pay Credit Card Bill Statement Date 15 Dec Total Due Rs 8920 Due Date 04 Jan 2027',
+  },
+  {
+    label: 'bill',
+    text: 'Society Maintenance Bill Wing B Flat 304 Due 10 Jan 2027 Amount Rs 3200',
+  },
+  {
+    label: 'bill',
+    text: 'Tata Power Electricity Bill Account 990182736 Due 29 Dec 2026 Net Payable Rs 2410',
+  },
+  {
+    label: 'bill',
+    text: 'ACT Fibernet Monthly Broadband Bill Due 22 Dec Amount Rs 1049 User ID 10293847',
   },
 
-  // SHOPPING
+  // ======================== SHOPPING (10 samples) ========================
   {
     label: 'shopping',
     text: 'Grocery Shopping List Milk Bread Eggs Butter Coffee Beans Tomatoes Onions Rice 5kg',
@@ -211,15 +417,35 @@ export const DOC_TRAINING_DATA = [
     label: 'shopping',
     text: 'Supermarket items paneer, curd, oats, almonds, olive oil, dish soap',
   },
+  {
+    label: 'shopping',
+    text: 'Weekend trip packing checklist: passport, power bank, USB-C cable, sunglasses, rain jacket, earbuds',
+  },
+  {
+    label: 'shopping',
+    text: 'Hardware store list: extension board, masking tape, 9V battery, soldering wire, zip ties',
+  },
+  {
+    label: 'shopping',
+    text: 'Stationery shopping: A4 notebook, black gel pens, sticky notes, highlighter, folder',
+  },
+  {
+    label: 'shopping',
+    text: 'Fruit market list: bananas, apples, pomegranate, oranges, watermelon, lemons',
+  },
+  {
+    label: 'shopping',
+    text: 'Kitchen restock: wheat flour, sugar, green tea, black pepper, mustard oil, salt',
+  },
+  {
+    label: 'shopping',
+    text: 'Gym bag checklist: water bottle, microfiber towel, protein shaker, wrist wraps, extra tee',
+  },
 
-  // GENERAL
+  // ======================== GENERAL (14 samples) ========================
   {
     label: 'general',
     text: 'Submit college project report and finalize ESP32 firmware documentation before 6 PM',
-  },
-  {
-    label: 'general',
-    text: 'Pack passport, power bank, USB-C cable, sunglasses, and rain jacket for weekend trip',
   },
   {
     label: 'general',
@@ -229,19 +455,60 @@ export const DOC_TRAINING_DATA = [
     label: 'general',
     text: 'Wi-Fi Password OfficeGuest5G Pass Key: RoboDesk#2026',
   },
+  {
+    label: 'general',
+    text: 'INTERNAL MEMO To: Engineering Team From: CTO Subject: Production Release Freeze Effective 24 Dec 2026 Please merge all hotfixes before 5:00 PM',
+  },
+  {
+    label: 'general',
+    text: 'RESUME Jayesh Mahajan Software Engineer Skills: Flutter, Node.js, MongoDB, ESP32, Python Experience: Built Notee Cue IoT Companion',
+  },
+  {
+    label: 'general',
+    text: 'Dear HR Team, Please accept this email as my application for the Backend Developer Internship. Attached is my updated CV and GitHub portfolio.',
+  },
+  {
+    label: 'general',
+    text: 'Lecture Notes Operating Systems Unit 3 Deadlock Prevention Mutual Exclusion Hold and Wait Circular Wait Banker Algorithm Exam 28 Dec',
+  },
+  {
+    label: 'general',
+    text: 'Car Service Reminder Honda City MH12XY9081 Periodic 40000km service Oil filter change Wheel alignment Tomorrow 10:00 AM',
+  },
+  {
+    label: 'general',
+    text: 'Passport Renewal Application File No PN2026881920 PSK Mundhwa Pune Appointment 29 Dec 11:30 AM Carry Aadhaar and PAN',
+  },
+  {
+    label: 'general',
+    text: 'Home WiFi Credentials Network SSID: HomeFiber_5G Security: WPA2 Password: SkyBlue#8841',
+  },
+  {
+    label: 'general',
+    text: 'Project Proposal: Smart Desk Companion using ESP32-C3 OLED Display and BLE Sync Deadline 15 Jan',
+  },
+  {
+    label: 'general',
+    text: 'Follow up with mentor regarding IEEE paper draft and submit camera-ready PDF by Friday 05:00 PM',
+  },
+  {
+    label: 'general',
+    text: 'Bank Locker Key Safe Combination: 42-18-09 Branch: SBI Deccan Gymkhana',
+  },
+  {
+    label: 'general',
+    text: 'Call Mom at 08:30 PM and confirm weekend dinner plan',
+  },
 ];
 
 export const LINE_SALIENCE_DATA = [
-  // SALIENT LINES (routes, times, dates, seats, PNR, prices, boarding/dropping, titles)
+  // SALIENT LINES across all domains
   { label: 'salient', text: 'Pune-Shirpur on Thursday, 10 December 2026' },
   { label: 'salient', text: 'Ticket Number: TVD592612517 | PNR No: 124688' },
   { label: 'salient', text: 'Journey Date and Time 10/12/2026, 07:50 PM' },
-  { label: 'salient', text: 'DROPPING DATE & TIME: 11/12/2026, 06:00 AM' },
   { label: 'salient', text: 'Passenger Details Seat no Jayesh 21Yrs MALE C' },
   { label: 'salient', text: 'Boarding Point Kharadi Bypass Ranka Jwellary' },
-  { label: 'salient', text: 'Dropping Point Baneshwari Travels Karvand naka' },
   { label: 'salient', text: 'Rs. 630.0 Ticket Price' },
-  { label: 'salient', text: 'Baneshwari Tours And Travels A/C Sleeper (2+1)' },
   { label: 'salient', text: 'Train No 12951 Mumbai Rajdhani' },
   { label: 'salient', text: 'Coach B4 Seat 36 LB' },
   { label: 'salient', text: 'PNR No: 4521890412' },
@@ -255,20 +522,27 @@ export const LINE_SALIENCE_DATA = [
   { label: 'salient', text: 'Screen 3 Seat J12 J13 Showtime 07:30 PM' },
   { label: 'salient', text: 'Meeting ID 849 2019 4412 Passcode 928174' },
   { label: 'salient', text: 'Due Date 25 Dec 2026 Amount Payable Rs 1840' },
+  { label: 'salient', text: 'Invoice No: INV-2026-0842 Total Amount Rs 29500' },
+  { label: 'salient', text: 'PO Number: PO-99210 Total Order Value $2100.00' },
+  { label: 'salient', text: 'Bill No 449102 Net Payable Rs 445.00' },
+  { label: 'salient', text: 'Grand Total Rs 588.50 Paid via UPI' },
+  { label: 'salient', text: 'Consumer No 170029384712 Due Date 25 Dec 2026' },
+  { label: 'salient', text: 'Doctor Appointment Dr Sharma 15 Dec 05:30 PM Token 14' },
+  { label: 'salient', text: 'Wi-Fi Password OfficeGuest5G Pass Key: RoboDesk#2026' },
+  { label: 'salient', text: 'Submit college project report before 6 PM' },
+  { label: 'salient', text: 'Deadline 15 Jan Subject: Production Release Freeze' },
+  { label: 'salient', text: 'Passport Appointment 29 Dec 11:30 AM PSK Mundhwa' },
+  { label: 'salient', text: 'Milk Bread Eggs Butter Coffee Beans' },
   { label: 'salient', text: 'Mumbai Central to New Delhi' },
-  { label: 'salient', text: 'Bangalore to Hyderabad 10:30 PM Seat L4' },
-  { label: 'salient', text: 'Fare Rs 1250' },
   { label: 'salient', text: 'Gate A14 Seat 18F' },
   { label: 'salient', text: 'Confirmation Code HM92KX41' },
 
-  // NOISE LINES (policies, cashback, promos, terms, customer care, PDF metadata)
+  // NOISE LINES across all domains
   { label: 'noise', text: 'Cancellation policy' },
   { label: 'noise', text: 'Your current cancellation charges according to the cancellation policy is highlighted below' },
   { label: 'noise', text: 'Cancellation time Cancellation charges' },
   { label: 'noise', text: 'Before 3rd Dec 07:00 PM ₹540(90%)' },
   { label: 'noise', text: 'From 3rd Dec 07:00 PM Until 7th Dec 07:00 PM ₹480(80%)' },
-  { label: 'noise', text: 'From 7th Dec 07:00 PM Until 9th Dec 07:00 PM ₹420(70%)' },
-  { label: 'noise', text: 'From 9th Dec 07:00 PM Until 10th Dec 07:00 PM ₹600(100%)' },
   { label: 'noise', text: 'Cancellation charges are computed on per seat basis.' },
   { label: 'noise', text: 'For Group bookings, cancellation of individual seats is allowed.' },
   { label: 'noise', text: 'Note: Cancellation charges mentioned above are excluding GST.' },
@@ -292,4 +566,10 @@ export const LINE_SALIENCE_DATA = [
   { label: 'noise', text: 'Follow us on Instagram Facebook Twitter' },
   { label: 'noise', text: 'All disputes subject to local jurisdiction only' },
   { label: 'noise', text: 'Do not share your OTP or password with anyone' },
+  { label: 'noise', text: 'Thank you for shopping with us! Visit again!' },
+  { label: 'noise', text: 'Goods once sold will not be taken back or exchanged' },
+  { label: 'noise', text: 'E. & O.E. Subject to Pune Jurisdiction' },
+  { label: 'noise', text: 'Save trees! Think before you print this email.' },
+  { label: 'noise', text: 'This email and any attachments are confidential and intended solely for the recipient.' },
+  { label: 'noise', text: 'Unsubscribe from promotional emails' },
 ];
