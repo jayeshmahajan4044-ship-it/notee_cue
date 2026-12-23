@@ -182,8 +182,10 @@ function extractDateTime(lines, fullText) {
   const parseDtFrom = (str) => {
     const timeM = str.match(/\b((?:[01]?\d|2[0-3]):[0-5]\d(?:\s?[AP]M)?)\b/i);
     const dateM =
-      str.match(/\b(\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/) ||
-      str.match(new RegExp(`\\b(\\d{1,2}\\s+${MONTHS}(?:\\s+\\d{2,4})?)\\b`, 'i'));
+      str.match(/\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/) ||
+      str.match(/\b([1-9]|[12]\d|3[01])[/-](1[0-2]|0?[1-9])\b(?![/-]\d)/) ||
+      str.match(new RegExp(`\\b(\\d{1,2}\\s+${MONTHS}(?:\\s+\\d{2,4})?)\\b`, 'i')) ||
+      str.match(new RegExp(`\\b(${MONTHS}\\s+\\d{1,2},?\\s+\\d{4})\\b`, 'i'));
     return {
       date: dateM ? dateM[1].toUpperCase() : '',
       time: timeM ? timeM[1].toUpperCase().replace(/\s+/, ' ') : '',
@@ -297,7 +299,7 @@ function extractUniversalHighlights(lines, ranked, fullText) {
     { label: 'Ref', re: /\b(?:PNR\s*(?:No\.?)?|Ticket\s*(?:No|Number)|Invoice\s*(?:No\.?|Number|#)|Tracking\s*(?:ID|No)|Order\s*(?:ID|No|#)|Booking\s*(?:ID|Ref|PIN)|Policy\s*(?:No\.?|#)|Roll\s*(?:No\.?)|Consumer\s*(?:No\.?)|Account\s*(?:ID|No\.?))\s*[:#-]?\s*([A-Z0-9-]{4,18})\b/i },
     { label: 'Seat/Gate', re: /\b(Coach\s*[A-Z0-9]{1,4}\s*(?:Seat|Berth)\s*[A-Z0-9]{1,4}|(?:Seat|Gate|Platform|Room|Screen|Token)\s*(?:No\.?)?\s*[:#-]?\s*[A-Z0-9]{1,6})\b/i },
     { label: 'Wi-Fi', re: /\b(?:(?:Network\s+)?SSID|Network)\s*[:#-]?\s*([A-Za-z0-9_.-]{3,24})/i },
-    { label: 'Pass', re: /\b(?:Pass(?:word)?|Pass\s*Key|Passcode|PIN)\s*[:#-]?\s*(\S{4,24})/i },
+    { label: 'Pass', re: /\b(?:Password|Pass\s*Key|Passcode|PIN|Pass)\s*[:#-]\s*(\S{4,24})/i },
     { label: 'Amount', re: /\b(?:Grand\s*Total|Total\s*(?:Amount|Due|Payable|Paid)?|Net\s*Payable|Amount\s*(?:Due|Payable)?|Fare|Price)\s*[:#-]?\s*((?:Rs\.?|INR|₹|\$|€)\s*[0-9,]+(?:\.\d{1,2})?)/i },
   ];
 
