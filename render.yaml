@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: notee-cue-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: GMAIL_WEBHOOK_URL
+        sync: false
+      - key: GMAIL_WEBHOOK_SECRET
+        sync: false

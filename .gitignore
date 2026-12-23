@@ -1,0 +1,38 @@
+# Environment variables
+.env
+.env.local
+.env.*.local
+backend/.env
+backend/.env.test
+
+# Node / Backend
+node_modules/
+npm-debug.log*
+coverage/
+
+# Flutter / Dart / Mobile
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/build/
+mobile/.pub-cache/
+mobile/.pub/
+mobile/ios/Flutter/Flutter.framework
+mobile/ios/Flutter/Flutter.podspec
+mobile/ios/Pods/
+mobile/android/.gradle/
+mobile/android/captures/
+mobile/android/gradlew
+mobile/android/gradlew.bat
+mobile/android/local.properties
+mobile/android/key.properties
+*.iml
+*.jks
+*.keystore
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
