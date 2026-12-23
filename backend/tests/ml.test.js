@@ -29,7 +29,7 @@ test('extractDocumentFeatures classifies bus ticket and ignores cancellation noi
   });
 
   assert.equal(res.category, 'bus');
-  assert.equal(res.modelSource, 'local_ml_open');
+  assert.equal(res.modelSource, 'local_ml_rag');
   assert.equal(res.glanceCards.length, 3);
   for (const c of res.glanceCards) {
     assert.ok(c.length >= 1 && c.length <= 21, `Card too long: ${c}`);
@@ -84,6 +84,31 @@ test('extractDocumentFeatures handles unseen open-domain documents (medical pres
   assert.equal(exam.glanceCards.length, 3);
   assert.ok(exam.summaryNotes.includes('CS2026042'));
   assert.equal(exam.dueDate, '2027-01-05');
+});
+
+test('Hybrid RAG retrieves key clauses & entities for legal, shipping, and banking docs', () => {
+  const lease = extractDocumentFeatures({
+    filename: 'lease.pdf',
+    text: [
+      'RESIDENTIAL RENTAL AGREEMENT',
+      'Monthly Rent: Rs 16500',
+      'Security Deposit: Rs 40000',
+      'Effective Date: 01/01/2027',
+      'All disputes subject to local jurisdiction only',
+      'Terms and conditions apply',
+    ].join('\n'),
+  });
+  assert.equal(lease.modelSource, 'local_ml_rag');
+  assert.ok(lease.details.ragTopics.includes('legal_contract'));
+  assert.ok(lease.details.ragChunks.length > 0);
+  assert.ok(lease.summaryNotes.includes('16500'));
+
+  const ship = extractDocumentFeatures({
+    filename: 'tracking.txt',
+    text: 'BlueDart Shipment Tracking\nAWB 77120938102\nExpected Delivery Today 07:00 PM\nKothrud Pune',
+  });
+  assert.ok(ship.details.ragTopics.includes('logistics_shipping'));
+  assert.equal(ship.glanceCards.length, 3);
 });
 
 test('extractDocumentFeatures extracts meeting without fare or seat', () => {

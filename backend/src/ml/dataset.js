@@ -18,6 +18,11 @@ export const DOC_CATEGORIES = [
   'receipt',
   'bill',
   'shopping',
+  'medical',
+  'legal',
+  'academic',
+  'shipping',
+  'banking',
   'general',
 ];
 
@@ -498,6 +503,136 @@ export const DOC_TRAINING_DATA = [
   {
     label: 'general',
     text: 'Call Mom at 08:30 PM and confirm weekend dinner plan',
+  },
+
+  // ======================== MEDICAL (6 samples) ========================
+  {
+    label: 'medical',
+    text: 'Apollo Clinic Medical Prescription Dr. A. Mehta MD Tab Augmentin 625mg 1 tab twice daily for 5 days Follow-up Appointment 28/12/2026 10:30 AM Token 19',
+  },
+  {
+    label: 'medical',
+    text: 'Pathology Lab Report SRL Diagnostics Patient Jayesh Hemoglobin 14.2 g/dL Fasting Blood Sugar 92 mg/dL Report Date 21 Dec 2026',
+  },
+  {
+    label: 'medical',
+    text: 'Dental Treatment Plan SmileCare Clinic Root Canal Sitting 2 Scheduled 30 Dec 04:00 PM Dr. Joshi Estimated Cost Rs 4500',
+  },
+  {
+    label: 'medical',
+    text: 'Vaccination Certificate CoWIN Beneficiary ID 882910384712 Dose 2 Completed Hospital Ruby Hall Clinic Pune',
+  },
+  {
+    label: 'medical',
+    text: 'Eye Prescription Lenskart Optometry Right Eye -1.25 Left Eye -1.50 PD 63mm Valid 1 Year',
+  },
+  {
+    label: 'medical',
+    text: 'Discharge Summary Jehangir Hospital Admission 10 Dec Discharge 12 Dec Follow-up OPD Room 14 Next Visit 19 Dec 11:00 AM',
+  },
+
+  // ======================== LEGAL / CONTRACTS (6 samples) ========================
+  {
+    label: 'legal',
+    text: 'RESIDENTIAL RENTAL AGREEMENT Landlord Ramesh Patil Tenant Jayesh Flat 402 Monthly Rent Rs 16500 Security Deposit Rs 40000 Effective Date 01 Jan 2027 Lock-in 6 Months',
+  },
+  {
+    label: 'legal',
+    text: 'NON-DISCLOSURE AGREEMENT NDA Between GetFly Technologies and Partner Effective 15 Dec 2026 Term 2 Years Governing Law Pune Jurisdiction',
+  },
+  {
+    label: 'legal',
+    text: 'EMPLOYMENT OFFER LETTER Role Software Engineer CTC Rs 850000 per annum Joining Date 15 Jan 2027 Location Bengaluru Probation 6 Months',
+  },
+  {
+    label: 'legal',
+    text: 'HEALTH INSURANCE POLICY HDFC Ergo Policy No 2918-4401-8821 Sum Insured Rs 500000 Expiry Date 31 Mar 2027 Cashless Network',
+  },
+  {
+    label: 'legal',
+    text: 'PRODUCT WARRANTY CARD Dell Inspiron 15 Service Tag 8H9K2L1 Warranty Valid Until 20 Nov 2028 Onsite Support',
+  },
+  {
+    label: 'legal',
+    text: 'VEHICLE INSURANCE CERTIFICATE Bajaj Allianz Policy #BA-992014 Vehicle MH12XY9081 IDV Rs 650000 Valid Till 14 Feb 2027',
+  },
+
+  // ======================== ACADEMIC / EXAMS (6 samples) ========================
+  {
+    label: 'academic',
+    text: 'University Semester Exam Admit Card Roll No CS2026042 Subject Distributed Systems Exam Date 05/01/2027 09:30 AM Venue Main Hall Room 302',
+  },
+  {
+    label: 'academic',
+    text: 'GATE 2027 Hall Ticket Registration ID CS27S4910283 Exam Center ION Digital Zone Hadapsar Pune Date 08 Feb 2027 Reporting Time 08:30 AM',
+  },
+  {
+    label: 'academic',
+    text: 'College Assignment Submission DBMS Mini Project Deadline 29 Dec 2026 11:59 PM Upload on Moodle Portal',
+  },
+  {
+    label: 'academic',
+    text: 'IELTS Test Confirmation Candidate No 19283746 Test Date 18 Jan 2027 Speaking 02:15 PM British Council Pune',
+  },
+  {
+    label: 'academic',
+    text: 'Course Completion Certificate NPTEL Cloud Computing Score 88% Elite Gold Roll No NPTEL26CS112',
+  },
+  {
+    label: 'academic',
+    text: 'Final Year Viva Schedule Team 04 Project Notee Cue Date 12 Jan 2027 11:00 AM Lab 3B Guide Prof. Kulkarni',
+  },
+
+  // ======================== SHIPPING / LOGISTICS (6 samples) ========================
+  {
+    label: 'shipping',
+    text: 'BlueDart Shipment Tracking AWB 77120938102 Status Out for Delivery Expected Today by 07:00 PM Destination Kothrud Pune',
+  },
+  {
+    label: 'shipping',
+    text: 'Amazon Order Dispatched Order #404-9918273-1120491 Item ESP32-C3 SuperMini 2pcs Arriving Tomorrow by 09:00 PM OTP Required on Delivery',
+  },
+  {
+    label: 'shipping',
+    text: 'Delhivery Courier Update Tracking ID DL9928173645 In Transit Pune Hub Expected Delivery 26 Dec 2026',
+  },
+  {
+    label: 'shipping',
+    text: 'FedEx International Priority Tracking 784910293847 Estimated Delivery Mon 28 Dec before 12:00 PM Signature Required',
+  },
+  {
+    label: 'shipping',
+    text: 'Flipkart Delivery Update Order ID OD2291837461 Delivery PIN 4912 Arriving Today 06:00 PM',
+  },
+  {
+    label: 'shipping',
+    text: 'India Post Speed Post Tracking EM491029384IN Dispatched from Mumbai GPO 22 Dec 2026',
+  },
+
+  // ======================== BANKING / FINANCE (6 samples) ========================
+  {
+    label: 'banking',
+    text: 'SBI Savings Account Statement Account XXXX4912 Available Balance Rs 48250.50 Last Transaction UPI Debit Rs 630.00 on 23 Dec 2026',
+  },
+  {
+    label: 'banking',
+    text: 'HDFC Bank Fixed Deposit Advice FD No 503001928374 Principal Rs 100000 Interest 7.25% Maturity Date 15 Dec 2027',
+  },
+  {
+    label: 'banking',
+    text: 'NEFT Fund Transfer Confirmation UTR HDFCN26357891024 Amount Rs 15000 Credited to Beneficiary Account',
+  },
+  {
+    label: 'banking',
+    text: 'Mutual Fund SIP Confirmation Groww Folio 9918273645 Nifty 50 Index Fund Monthly SIP Rs 5000 Next Debit 05 Jan 2027',
+  },
+  {
+    label: 'banking',
+    text: 'Income Tax Return ITR-V Acknowledgment Ack No 991827364501928 Assessment Year 2026-27 Refund Rs 4200',
+  },
+  {
+    label: 'banking',
+    text: 'Loan EMI Schedule Car Loan Account LN882910 EMI Amount Rs 14850 Auto-Debit Date 07 Jan 2027',
   },
 ];
 

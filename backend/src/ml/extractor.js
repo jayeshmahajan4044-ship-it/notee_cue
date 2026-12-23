@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { NaiveBayesClassifier } from './classifier.js';
+import { retrieveImportantContext } from './rag.js';
 import { MODEL_PATH, trainModels } from './train.js';
 
 let cachedModels = null;
@@ -337,7 +338,29 @@ export function extractDocumentFeatures({ text, filename = '' }) {
   const category = inferOpenCategory(cleanText, docPred, filename);
   const ranked = rankLinesOpenDomain(lines, salienceClassifier);
 
+  // Advanced Hybrid RAG (BM25 + TF-IDF Cosine + ML Salience + RRF + MMR)
+  const ragResult = retrieveImportantContext({
+    lines: lines.filter((l) => !NOISE_LINE_RE.test(l)),
+    fullText: cleanText || text,
+    salienceClassifier,
+    topK: 6,
+  });
+
   const { dt, highlights, cardCandidates } = extractUniversalHighlights(lines, ranked, cleanText || text);
+
+  // Inject top MMR-reranked RAG chunks if they add unique high-value context
+  for (const chunk of ragResult.chunks) {
+    const cleanChunk = chunk.text.replace(/\s*\|\s*/g, ' - ').trim();
+    if (
+      highlights.length < 6 &&
+      !highlights.some((h) => h.toLowerCase().includes(cleanChunk.toLowerCase().slice(0, 18)))
+    ) {
+      highlights.push(cleanChunk);
+    }
+    if (cardCandidates.length < 6) {
+      cardCandidates.push(shortenForOled(cleanChunk));
+    }
+  }
 
   // Pick a clean, human-readable title from top header/ranked line or filename
   const headerCandidate = lines.find((l) => l.length >= 4 && l.length <= 52 && !/^\d+$/.test(l));
@@ -371,10 +394,12 @@ export function extractDocumentFeatures({ text, filename = '' }) {
       date: dt.date || null,
       time: dt.time || null,
       topHighlights: highlights.slice(0, 4),
+      ragTopics: ragResult.matchedTopics,
+      ragChunks: ragResult.chunks.slice(0, 3),
     },
     dueDate,
     dueTime,
     priority,
-    modelSource: 'local_ml_open',
+    modelSource: 'local_ml_rag',
   };
 }
