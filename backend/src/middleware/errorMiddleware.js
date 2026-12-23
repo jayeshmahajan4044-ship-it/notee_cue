@@ -30,6 +30,10 @@ export function errorHandler(err, _req, res, _next) {
     message = `${field.charAt(0).toUpperCase() + field.slice(1)} is already in use`;
   }
 
+  if (statusCode >= 500) {
+    console.error('[API Error]', statusCode, err.message);
+  }
+
   if (statusCode >= 500 && env.isProd) {
     message = 'Something went wrong. Please try again later.';
     details = null;
