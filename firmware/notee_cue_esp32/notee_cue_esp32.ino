@@ -1250,6 +1250,8 @@ void renderModeToast() {
   if (millis() > modeToastUntil) return;
   const char* label = "";
   if (currentMode == MODE_PET)            label = "PET MODE";
+  else if (currentMode == MODE_GLANCE)    label = "NOTEE GLANCE";
+  else if (currentMode == MODE_DECK)      label = "CUE DECK";
   else if (currentMode == MODE_CLOCK)     label = "TIME & DATE";
   else if (currentMode == MODE_STOPWATCH) label = "STOPWATCH";
   else if (currentMode == MODE_POMODORO)  label = "POMODORO";
@@ -1260,7 +1262,7 @@ void renderModeToast() {
 
   u8g2.setFont(u8g2_font_5x7_tr);
   int w = u8g2.getStrWidth(label) + 12;
-  int boxW = max(w, 72);
+  int boxW = max(w, 76);
   int x = (128 - boxW) / 2;
 
   u8g2.setDrawColor(1);
@@ -1269,9 +1271,9 @@ void renderModeToast() {
   int lw = u8g2.getStrWidth(label);
   u8g2.drawStr((128 - lw) / 2, 55, label);
 
-  int dotsStartX = 64 - ((MODE_COUNT - 1) * 7) / 2;
+  int dotsStartX = 64 - ((MODE_COUNT - 1) * 6) / 2;
   for (int i = 0; i < MODE_COUNT; i++) {
-    int dx = dotsStartX + i * 7;
+    int dx = dotsStartX + i * 6;
     if (i == (int)currentMode) {
       u8g2.drawDisc(dx, 59, 2);
     } else {
@@ -1282,18 +1284,22 @@ void renderModeToast() {
 }
 
 // ============================================================================
-// POCKETPAL GLANCE CARDS (FLASH PERSISTENCE + SERIAL SYNC)
+// NOTEE GLANCE & CUE DECK (FLASH PERSISTENCE + BLE / SERIAL SYNC)
 // ============================================================================
 #define MAX_CARDS 8
 Preferences storage;
 bool storageReady = false;
-bool pocketHome = false;
-uint8_t cardIndex = 0;
-uint8_t cardCount = 2;
+
+uint8_t glanceIndex = 0;
+uint8_t glanceCount = 2;
+char glanceCards[3][22] = {"WAITING FOR SYNC", "OPEN NOTEE APP", ""};
+
+uint8_t deckIndex = 0;
+uint8_t deckCount = 2;
 char pocketHeader[17] = "NOTEE GLANCE";
 char deckTitle[22] = "";
 bool hasDeckTitle = false;
-char cards[MAX_CARDS][22] = {"WAITING FOR SYNC", "OPEN NOTEE APP", "", "", "", "", "", ""};
+char deckCards[MAX_CARDS][22] = {"NO DECK ITEMS", "ADD IN NOTEE APP", "", "", "", "", "", ""};
 
 #define NOTEE_BLE_SERVICE_UUID "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 #define NOTEE_BLE_CHAR_UUID    "beb5483e-36e1-4688-b7f5-ea07361b26a8"
@@ -1303,11 +1309,17 @@ static char bleQueue[BLE_QUEUE_SIZE][210] = {};
 static volatile uint8_t bleHead = 0;
 static volatile uint8_t bleTail = 0;
 
+void saveGlanceToNvs() {
+  if (!storageReady) return;
+  storage.putUChar("gCount", glanceCount);
+  storage.putBytes("gCards", glanceCards, sizeof(glanceCards));
+}
+
 void saveDeckToNvs() {
   if (!storageReady) return;
   storage.putString("deckTitle", deckTitle);
-  storage.putUChar("cardCount", cardCount);
-  storage.putBytes("cards", cards, sizeof(cards));
+  storage.putUChar("cardCount", deckCount);
+  storage.putBytes("cards", deckCards, sizeof(deckCards));
 }
 
 void processCommandLine(const char* line, bool bad) {
@@ -1361,17 +1373,18 @@ void processCommandLine(const char* line, bool bad) {
     strncpy(deckTitle, nextTitle, sizeof(deckTitle) - 1);
     deckTitle[sizeof(deckTitle) - 1] = 0;
     hasDeckTitle = strlen(deckTitle) > 0;
-    cardCount = nextCount;
-    memcpy(cards, nextCards, sizeof(cards));
+    deckCount = nextCount;
+    memcpy(deckCards, nextCards, sizeof(deckCards));
     saveDeckToNvs();
-    pocketHome = true;
-    cardIndex = 0;
+    currentMode = MODE_DECK;
+    deckIndex = 0;
+    modeToastUntil = millis() + 1200;
     wakeDisplay();
     Serial.println("SAVED");
     return;
   }
 
-  char next[MAX_CARDS][22] = {};
+  char next[3][22] = {};
   unsigned row = 0, col = 0;
   size_t len = strlen(line);
   for (size_t i = 0; !bad && i < len; ++i) {
@@ -1382,17 +1395,16 @@ void processCommandLine(const char* line, bool bad) {
     else next[row][col++] = line[i];
   }
   if (!bad && row == 2 && strlen(next[0]) > 0) {
-    deckTitle[0] = 0;
-    hasDeckTitle = false;
     uint8_t cnt = 0;
     for (int r = 0; r < 3; ++r) {
       if (strlen(next[r]) > 0) cnt = r + 1;
     }
-    cardCount = cnt;
-    memcpy(cards, next, sizeof(cards));
-    saveDeckToNvs();
-    pocketHome = true;
-    cardIndex = 0;
+    glanceCount = cnt;
+    memcpy(glanceCards, next, sizeof(glanceCards));
+    saveGlanceToNvs();
+    currentMode = MODE_GLANCE;
+    glanceIndex = 0;
+    modeToastUntil = millis() + 1200;
     wakeDisplay();
     Serial.println("SAVED");
   } else {
@@ -1464,10 +1476,10 @@ void receiveCards() {
   }
 }
 
-void renderPocket() {
+void drawPocketHeaderBar(const char* headerText) {
   u8g2.setDrawColor(1);
   u8g2.setFont(u8g2_font_5x7_tr);
-  u8g2.drawStr(2, 9, pocketHeader);
+  u8g2.drawStr(2, 9, headerText);
 
   bool miniBlink = ((millis() / 3200) % 2 == 0) && ((millis() % 3200) < 150);
   if (miniBlink) {
@@ -1478,6 +1490,34 @@ void renderPocket() {
     u8g2.drawRBox(117, 2, 5, 7, 2);
   }
   u8g2.drawHLine(2, 12, 124);
+}
+
+void renderGlance() {
+  drawPocketHeaderBar("NOTEE GLANCE");
+
+  if (glanceCount > 0) {
+    uint8_t visible = min((uint8_t)3, glanceCount);
+    for (uint8_t offset = 0; offset < visible; ++offset) {
+      uint8_t idx = (glanceIndex + offset) % glanceCount;
+      int y = 26 + offset * 13;
+      u8g2.setFont(u8g2_font_6x10_tr);
+      if (offset == 0) {
+        u8g2.setDrawColor(1);
+        u8g2.drawRBox(1, y - 10, 126, 12, 2);
+        u8g2.setDrawColor(0);
+        u8g2.drawStr(4, y - 1, glanceCards[idx]);
+        u8g2.setDrawColor(1);
+      } else {
+        u8g2.drawStr(4, y, glanceCards[idx]);
+      }
+    }
+  }
+  u8g2.setFont(u8g2_font_5x7_tr);
+  u8g2.drawStr(2, 63, "1x:NEXT    2x:MENU");
+}
+
+void renderDeck() {
+  drawPocketHeaderBar("CUE DECK");
 
   if (hasDeckTitle) {
     // Fixed deck title at top, followed by up to 2 cycling items
@@ -1485,39 +1525,39 @@ void renderPocket() {
     u8g2.drawStr(4, 24, deckTitle);
     u8g2.drawHLine(4, 26, 120);
 
-    uint8_t visible = min((uint8_t)2, cardCount);
+    uint8_t visible = min((uint8_t)2, deckCount);
     for (uint8_t offset = 0; offset < visible; ++offset) {
-      uint8_t idx = (cardIndex + offset) % cardCount;
+      uint8_t idx = (deckIndex + offset) % deckCount;
       int y = 39 + offset * 13;
       if (offset == 0) {
         u8g2.setDrawColor(1);
         u8g2.drawRBox(1, y - 10, 126, 12, 2);
         u8g2.setDrawColor(0);
-        u8g2.drawStr(4, y - 1, cards[idx]);
+        u8g2.drawStr(4, y - 1, deckCards[idx]);
         u8g2.setDrawColor(1);
       } else {
-        u8g2.drawStr(4, y, cards[idx]);
+        u8g2.drawStr(4, y, deckCards[idx]);
       }
     }
-  } else if (cardCount > 0) {
-    uint8_t visible = min((uint8_t)3, cardCount);
+  } else if (deckCount > 0) {
+    uint8_t visible = min((uint8_t)3, deckCount);
     for (uint8_t offset = 0; offset < visible; ++offset) {
-      uint8_t idx = (cardIndex + offset) % cardCount;
+      uint8_t idx = (deckIndex + offset) % deckCount;
       int y = 26 + offset * 13;
       u8g2.setFont(u8g2_font_6x10_tr);
       if (offset == 0) {
         u8g2.setDrawColor(1);
         u8g2.drawRBox(1, y - 10, 126, 12, 2);
         u8g2.setDrawColor(0);
-        u8g2.drawStr(4, y - 1, cards[idx]);
+        u8g2.drawStr(4, y - 1, deckCards[idx]);
         u8g2.setDrawColor(1);
       } else {
-        u8g2.drawStr(4, y, cards[idx]);
+        u8g2.drawStr(4, y, deckCards[idx]);
       }
     }
   }
   u8g2.setFont(u8g2_font_5x7_tr);
-  u8g2.drawStr(2, 63, "TAP:NEXT   HOLD:ROBO");
+  u8g2.drawStr(2, 63, "1x:NEXT    2x:MENU");
 }
 
 // ============================================================================
@@ -1594,16 +1634,23 @@ void setup() {
     String savedHdr = storage.getString("header", "NOTEE GLANCE");
     strncpy(pocketHeader, savedHdr.c_str(), sizeof(pocketHeader) - 1);
     pocketHeader[sizeof(pocketHeader) - 1] = 0;
+    uint8_t savedGCount = storage.getUChar("gCount", 0);
+    if (savedGCount > 0 && savedGCount <= 3 &&
+        storage.getBytesLength("gCards") == sizeof(glanceCards)) {
+      glanceCount = savedGCount;
+      storage.getBytes("gCards", glanceCards, sizeof(glanceCards));
+      for (auto &row : glanceCards) row[21] = 0;
+    }
     String savedDeck = storage.getString("deckTitle", "");
     strncpy(deckTitle, savedDeck.c_str(), sizeof(deckTitle) - 1);
     deckTitle[sizeof(deckTitle) - 1] = 0;
     hasDeckTitle = strlen(deckTitle) > 0;
     uint8_t savedCount = storage.getUChar("cardCount", 0);
     if (savedCount > 0 && savedCount <= MAX_CARDS &&
-        storage.getBytesLength("cards") == sizeof(cards)) {
-      cardCount = savedCount;
-      storage.getBytes("cards", cards, sizeof(cards));
-      for (auto &row : cards) row[21] = 0;
+        storage.getBytesLength("cards") == sizeof(deckCards)) {
+      deckCount = savedCount;
+      storage.getBytes("cards", deckCards, sizeof(deckCards));
+      for (auto &row : deckCards) row[21] = 0;
     }
   }
   pinMode(BTN_PIN, INPUT_PULLUP);
@@ -1616,7 +1663,6 @@ void setup() {
   initFallbackClock();
   startNtpSync();
 
-  pocketHome = false;
   currentMode = MODE_PET;
   setEmotion(EMO_HAPPY);
   pet.lastInteractionMs = millis();
@@ -1640,20 +1686,7 @@ void loop() {
     wakeDisplay();
   }
 
-  if (pocketHome) {
-    if (ev == BTN_SINGLE_CLICK || ev == BTN_DOUBLE_CLICK) {
-      uint8_t mod = cardCount > 0 ? cardCount : 1;
-      cardIndex = (cardIndex + 1) % mod;
-    }
-    if (ev == BTN_LONG_PRESS) {
-      pocketHome = false;
-      currentMode = MODE_PET;
-      modeToastUntil = millis() + 1200;
-    }
-  } else if (ev == BTN_DOUBLE_CLICK && currentMode == MODE_TORCH) {
-    pocketHome = true;
-    if (oledReady) u8g2.setContrast(255);
-  } else if (ev == BTN_DOUBLE_CLICK) {
+  if (ev == BTN_DOUBLE_CLICK) {
     currentMode = (AppMode)((currentMode + 1) % MODE_COUNT);
     modeToastUntil = millis() + 1200;
     if (currentMode == MODE_TORCH) {
@@ -1667,6 +1700,12 @@ void loop() {
   } else if (ev == BTN_SINGLE_CLICK) {
     if (currentMode == MODE_PET) {
       onPetInteraction();
+    } else if (currentMode == MODE_GLANCE) {
+      uint8_t mod = glanceCount > 0 ? glanceCount : 1;
+      glanceIndex = (glanceIndex + 1) % mod;
+    } else if (currentMode == MODE_DECK) {
+      uint8_t mod = deckCount > 0 ? deckCount : 1;
+      deckIndex = (deckIndex + 1) % mod;
     } else if (currentMode == MODE_CLOCK) {
       use24Hour = !use24Hour;
     } else if (currentMode == MODE_STOPWATCH) {
@@ -1687,6 +1726,9 @@ void loop() {
       pet.autoCycle = !pet.autoCycle;
       pet.blinking = true;
       pet.blinkStart = millis();
+    } else if (currentMode == MODE_GLANCE || currentMode == MODE_DECK) {
+      currentMode = MODE_PET;
+      modeToastUntil = millis() + 1200;
     } else if (currentMode == MODE_CLOCK) {
       if (strlen(WIFI_SSID) > 0) {
         startNtpSync();
@@ -1714,16 +1756,18 @@ void loop() {
   if (now - lastFrame >= 30) {
     lastFrame = now;
 
-    if (!pocketHome && currentMode == MODE_PET) {
+    if (currentMode == MODE_PET) {
       updatePet();
     }
 
     u8g2.clearBuffer();
     u8g2.setDrawColor(1);
-    if (pocketHome) {
-      renderPocket();
-    } else if (currentMode == MODE_PET) {
+    if (currentMode == MODE_PET) {
       renderPet();
+    } else if (currentMode == MODE_GLANCE) {
+      renderGlance();
+    } else if (currentMode == MODE_DECK) {
+      renderDeck();
     } else if (currentMode == MODE_CLOCK) {
       renderClock();
     } else if (currentMode == MODE_STOPWATCH) {
@@ -1739,7 +1783,7 @@ void loop() {
     } else if (currentMode == MODE_TORCH) {
       renderTorch();
     }
-    if (!pocketHome) renderModeToast();
+    renderModeToast();
     static uint8_t previous[1024];
     static bool first = true;
     const uint8_t* pixels = u8g2.getBufferPtr();

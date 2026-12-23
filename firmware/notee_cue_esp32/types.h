@@ -2,6 +2,8 @@
 
 enum AppMode {
   MODE_PET = 0,
+  MODE_GLANCE,
+  MODE_DECK,
   MODE_CLOCK,
   MODE_STOPWATCH,
   MODE_POMODORO,
