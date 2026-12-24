@@ -19,8 +19,8 @@ test('POST /api/v1/ml/extract runs Colab notee_cue_ml.pkl and returns 3 <=21-cha
 
   assert.equal(res.status, 200);
   assert.equal(res.body.success, true);
-  assert.equal(res.body.data.modelSource, 'colab_pkl');
-  assert.equal(res.body.data.category, 'travel');
+  assert.equal(res.body.data.modelSource, 'open_pkl');
+  assert.equal(res.body.data.category, 'Flight');
   assert.equal(res.body.data.glanceCards.length, 3);
   for (const card of res.body.data.glanceCards) {
     assert.ok(card.length >= 1 && card.length <= 21, `Card too long: ${card}`);

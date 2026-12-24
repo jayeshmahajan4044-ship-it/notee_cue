@@ -1,10 +1,12 @@
 import base64
 import io
 import json
+import math
 import os
 import re
 import sys
 import warnings
+from collections import Counter
 
 import joblib
 import pdfplumber
@@ -14,7 +16,6 @@ warnings.filterwarnings("ignore")
 MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "notee_cue_ml.pkl")
 BUNDLE = joblib.load(MODEL_PATH)
 
-DOC_CLF = BUNDLE["doc_classifier"]
 SAL_CLF = BUNDLE["salience_classifier"]
 NER_VEC = BUNDLE["ner_vectorizer"]
 NER_CLF = BUNDLE["ner_classifier"]
@@ -44,6 +45,15 @@ OLED_ABBREV = [
     (re.compile(r"\s+TO\s+"), "->"),
 ]
 FILLER = {"THE", "AT", "ON", "IN", "FOR", "WITH", "OF", "AND", "A", "AN"}
+NOISE_RE = re.compile(
+    r"(?:\b(?:cancellation\s*(?:policy|charges)|inclusive\s+of\s+gst|"
+    r"excluding\s+gst|how\s+to\s+cancel|my\s+bookings|need\s+help|redbuddy|24x7\s+support|"
+    r"terms\s+and\s+conditions|cashback|wallet\s+balance|hurray|wkhtmltopdf|qt\s*\d|"
+    r"adobe\s+identity|computer\s+generated|photo\s+id\s+proof|follow\s+us|thank\s+you\s+for\s+shopping|"
+    r"goods\s+once\s+sold|think\s+before\s+you\s+print|unsubscribe|all\s+rights\s+reserved|privacy\s+policy|"
+    r"online\s+ticketing\s+platform)\b|\(\d+%\)|^\s*(?:\(\d+\)|\d+\.)\s+.{45,})",
+    re.I,
+)
 
 
 def shorten_for_oled(text: str, max_len: int = 21) -> str:
@@ -95,6 +105,9 @@ def build_ner_features(tokens):
                 "is_numeric": int(any(c.isdigit() for c in tok)),
                 "is_upper": int(tok.isupper() and len(tok) > 1),
                 "has_symbol": int(any(not c.isalnum() for c in tok)),
+                "has_colon": int(":" in tok),
+                "has_slash_dash": int("/" in tok or "-" in tok),
+                "has_currency": int(any(c in tok for c in "$₹€") or tok.lower() in {"rs", "rs.", "inr", "usd"}),
             }
         )
     return feats
@@ -137,6 +150,61 @@ def extract_ner_entities(text: str):
     return entities
 
 
+def rank_lines_by_importance(lines):
+    """Ranks every line in descending order of importance using:
+    1. Trained ML salience probability
+    2. Universal entity & key-value richness
+    3. Document-wide TF-IDF centrality
+    """
+    if not lines:
+        return []
+
+    sal_probs = SAL_CLF.predict_proba(lines)
+    pos_col = list(SAL_CLF.classes_).index(1) if 1 in SAL_CLF.classes_ else -1
+
+    # Word DF for TF-IDF centrality
+    doc_words = [re.findall(r"[a-z]{3,}", ln.lower()) for ln in lines]
+    df = Counter(w for ws in doc_words for w in set(ws))
+    n_lines = len(lines)
+
+    ranked = []
+    for idx, ln in enumerate(lines):
+        if NOISE_RE.search(ln):
+            continue
+
+        ml_prob = float(sal_probs[idx][pos_col]) if pos_col >= 0 else 0.5
+        score = ml_prob * 45.0
+
+        # Universal entity & structural importance signals
+        if re.search(r"^[A-Za-z][A-Za-z0-9\s/.-]{2,24}:\s*\S+", ln):
+            score += 18.0
+        if re.search(r"\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s?[AP]M)?\b", ln, re.I):
+            score += 22.0
+        if re.search(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b", ln, re.I):
+            score += 18.0
+        if re.search(r"(?:rs\.?|inr|₹|\$|€)\s*\d+", ln, re.I):
+            score += 16.0
+        if re.search(r"\b(?:pnr|invoice|bill|order|tracking|awb|roll|policy|account|seat|gate|coach|room|token|ssid|pass(?:word)?|pin|ref)\b", ln, re.I):
+            score += 18.0
+        if re.search(r"\b[A-Za-z]{3,}\s*(?:->|-|to)\s*[A-Za-z]{3,}\b", ln, re.I):
+            score += 16.0
+        if idx < 3:
+            score += 8.0
+        if re.search(r"\bdropping\b", ln, re.I):
+            score -= 14.0
+        if len(ln) > 140:
+            score -= 10.0
+
+        # TF-IDF centrality
+        centrality = sum(math.log((n_lines + 1) / (df[w] + 1)) for w in doc_words[idx])
+        score += min(12.0, centrality * 0.6)
+
+        ranked.append((round(score, 2), idx, ln))
+
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    return ranked
+
+
 def parse_due_iso(text: str):
     due_date = None
     due_time = None
@@ -163,6 +231,27 @@ def parse_due_iso(text: str):
     return due_date, due_time
 
 
+def infer_open_topic(text: str, filename: str) -> str:
+    head = f"{filename} {text[:800]}".lower()
+    patterns = [
+        (r"\b(flight|boarding\s*pass|airline)\b", "Flight"),
+        (r"\b(train|irctc|rajdhani|shatabdi|coach|berth)\b", "Train"),
+        (r"\b(bus|redbus|sleeper|boarding\s*point)\b", "Bus"),
+        (r"\b(tax\s*invoice|invoice|purchase\s*order)\b", "Invoice"),
+        (r"\b(receipt|cash\s*memo|supermarket)\b", "Receipt"),
+        (r"\b(prescription|rx|clinic|hospital|patient|diagnosis)\b", "Medical"),
+        (r"\b(admit\s*card|hall\s*ticket|exam|university|roll\s*no)\b", "Academic"),
+        (r"\b(tracking|awb|shipment|courier|delivery)\b", "Shipping"),
+        (r"\b(agreement|contract|lease|policy|warranty|nda)\b", "Legal"),
+        (r"\b(meeting|zoom|google\s*meet|teams|appointment)\b", "Meeting"),
+        (r"\b(electricity|broadband|credit\s*card|due\s*date)\b", "Bill"),
+    ]
+    for pat, label in patterns:
+        if re.search(pat, head):
+            return label
+    return "Document"
+
+
 def predict_document(payload: dict) -> dict:
     text = (payload.get("text") or "").strip()
     filename = (payload.get("filename") or "").strip()
@@ -181,57 +270,33 @@ def predict_document(payload: dict) -> dict:
     if not text:
         raise ValueError("No readable text or PDF content provided")
 
-    # 1. Document classification
-    probs = DOC_CLF.predict_proba([text[:6000]])[0]
-    best_idx = int(probs.argmax())
-    category = str(DOC_CLF.classes_[best_idx])
-    confidence = round(float(probs[best_idx]), 3)
-
-    # 2. Line salience scoring
     raw_lines = [
         re.sub(r"\s+", " ", ln).strip()
         for ln in text.splitlines()
         if len(ln.strip()) >= 2 and not re.fullmatch(r"[-_=|*•.]+", ln.strip())
     ]
-    salient_lines = []
-    if raw_lines:
-        sal_probs = SAL_CLF.predict_proba(raw_lines)
-        pos_col = list(SAL_CLF.classes_).index(1) if 1 in SAL_CLF.classes_ else -1
-        scored = []
-        for idx, ln in enumerate(raw_lines):
-            p = float(sal_probs[idx][pos_col]) if pos_col >= 0 else 0.5
-            # Light noise guardrail for cancellation/terms boilerplate
-            if re.search(r"cancellation\s*(policy|charges)|terms\s*and\s*conditions|wkhtmltopdf|redbuddy|cashback", ln, re.I):
-                p -= 0.5
-            scored.append((p, idx, ln))
-        scored.sort(key=lambda x: x[0], reverse=True)
-        salient_lines = [ln for p, _, ln in scored if p >= 0.45][:8]
-        if not salient_lines:
-            salient_lines = [ln for _, _, ln in scored[:6]]
 
-    # 3. NER entity extraction
-    ner_entities = extract_ner_entities("\n".join(salient_lines) if salient_lines else text)
+    # Rank EVERY line strictly by importance (descending)
+    ranked = rank_lines_by_importance(raw_lines)
+    ordered_important = [ln for _, _, ln in ranked]
 
-    # 4. Build concise title, summaryNotes, and 3 OLED glanceCards
+    # Extract universal NER entities from top important lines
+    top_text = "\n".join(ordered_important[:10]) if ordered_important else text
+    ner_entities = extract_ner_entities(top_text)
+
+    # Dynamic open-domain title & topic
     header = next((ln for ln in raw_lines if 4 <= len(ln) <= 52 and not ln.isdigit()), "")
-    title = header or (re.sub(r"\.[^.]+$", "", filename) if filename else category.title())
+    category = infer_open_topic(text, filename)
+    title = header or (re.sub(r"\.[^.]+$", "", filename) if filename else category)
 
-    summary_lines = []
-    for k, vals in ner_entities.items():
-        summary_lines.append(f"{k}: {', '.join(vals[:2])}")
-    for ln in salient_lines:
-        if len(summary_lines) >= 6:
-            break
-        if ln not in summary_lines:
-            summary_lines.append(ln)
-    summary_notes = "\n".join(summary_lines[:6])
+    # Display every important piece of information ordered by importance
+    summary_notes = "\n".join(ordered_important[:8]) if ordered_important else text[:500]
 
-    card_candidates = []
-    for key in ("EVENT", "TASK", "MED", "LOC", "DATE", "TIME", "FEE", "ALLERGY"):
+    # Top 3 most important items for the 128x64 OLED
+    card_candidates = [shorten_for_oled(ln) for ln in ordered_important[:6]]
+    for key in ("LOC", "DATE", "TIME", "SEAT_GATE", "REF_ID", "AMOUNT"):
         for val in ner_entities.get(key, []):
             card_candidates.append(shorten_for_oled(val))
-    for ln in salient_lines:
-        card_candidates.append(shorten_for_oled(ln))
 
     glance_cards = []
     for c in card_candidates:
@@ -247,23 +312,24 @@ def predict_document(payload: dict) -> dict:
     while len(glance_cards) < 3:
         glance_cards.append("CHECK NOTEE APP")
 
-    due_date, due_time = parse_due_iso("\n".join(salient_lines) or text)
-    priority = "high" if (due_date or due_time or category in {"travel", "invoice", "medical"}) else "medium"
+    due_date, due_time = parse_due_iso(top_text)
+    top_score = ranked[0][0] if ranked else 0.0
+    priority = "high" if (due_date or due_time or top_score >= 60.0) else "medium"
 
     return {
         "category": category,
-        "confidence": confidence,
+        "confidence": round(min(0.99, top_score / 100.0), 3),
         "title": title,
         "summaryNotes": summary_notes,
         "glanceCards": glance_cards[:3],
         "details": {
             "entities": ner_entities,
-            "salientLines": salient_lines[:4],
+            "rankedItems": [{"score": s, "text": ln} for s, _, ln in ranked[:8]],
         },
         "dueDate": due_date,
         "dueTime": due_time,
         "priority": priority,
-        "modelSource": "colab_pkl",
+        "modelSource": "open_pkl",
     }
 
 
@@ -280,7 +346,16 @@ def main():
                 sys.stdout.write(json.dumps({"id": req_id, "ok": True, "data": result}) + "\n")
                 sys.stdout.flush()
             except Exception as exc:
-                sys.stdout.write(json.dumps({"id": req.get("id") if isinstance(req, dict) else None, "ok": False, "error": str(exc)}) + "\n")
+                sys.stdout.write(
+                    json.dumps(
+                        {
+                            "id": req.get("id") if isinstance(req, dict) else None,
+                            "ok": False,
+                            "error": str(exc),
+                        }
+                    )
+                    + "\n"
+                )
                 sys.stdout.flush()
     else:
         payload = json.loads(sys.stdin.read() or "{}")
