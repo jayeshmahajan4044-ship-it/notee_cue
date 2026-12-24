@@ -19,7 +19,6 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.13.2",
     "nodemailer": "^10.6.8",
-    "pdfjs-dist": "^6.5.438",
     "zod": "^3.24.2"
   },
   "devDependencies": {
