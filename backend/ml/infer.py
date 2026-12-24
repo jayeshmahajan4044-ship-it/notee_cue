@@ -20,6 +20,11 @@ SAL_CLF = BUNDLE["salience_classifier"]
 NER_VEC = BUNDLE["ner_vectorizer"]
 NER_CLF = BUNDLE["ner_classifier"]
 
+# Cross-version sklearn compatibility guard (1.8.0 pkl loaded on 1.6.x)
+for _est in (getattr(SAL_CLF, "named_steps", {}).get("clf", SAL_CLF), NER_CLF):
+    if not hasattr(_est, "multi_class"):
+        _est.multi_class = "auto"
+
 OLED_ABBREV = [
     (re.compile(r"\bBOARDING\b"), "BRD"),
     (re.compile(r"\bDROPPING\b"), "DRP"),
