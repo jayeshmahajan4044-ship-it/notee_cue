@@ -150,6 +150,103 @@ def extract_ner_entities(text: str):
     return entities
 
 
+def extract_urgent_action_facts(raw_lines, full_text):
+    """Extracts immediate, human-urgency facts ('user in a hurry') first:
+    1. Where & When (Route/Destination + Departure/Start Time, excluding Dropping/Arrival)
+    2. Physical Access (Seat / Coach / Gate / Platform / Room / Token / Boarding Point)
+    3. Verification / Key Value (Amount Due, Password/PIN, short PNR)
+    """
+    facts = []
+    cards = []
+
+    # 1. Route / Destination
+    route_m = re.search(
+        r"\b([A-Z][a-zA-Z]{2,14})\s*(?:->|-|to)\s*([A-Z][a-zA-Z]{2,14})(?=\s+on\b|\s*,|\s*$|\s+\d)",
+        full_text,
+    ) or re.search(r"\b([A-Z]{3})\s*(?:->|-|TO)\s*([A-Z]{3})\b", full_text)
+    if route_m and route_m.group(1).lower() not in {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec", "mon", "tue", "wed", "thu", "fri", "sat", "sun", "ac", "non", "net", "tax"}:
+        route = f"{route_m.group(1)} -> {route_m.group(2)}"
+        facts.append(("route", 98.0, f"Route: {route}"))
+        cards.append((98.0, shorten_for_oled(route)))
+
+    # 2. Departure / Appointment / Exam / Due Date & Time (NEVER Dropping / Arrival)
+    dep_dt = ""
+    for i, ln in enumerate(raw_lines):
+        if re.search(r"\bdropping\b|\barrival\b|\bcheck-?out\b", ln, re.I):
+            continue
+        if re.search(r"\b(journey\s*date|departure|departs|boarding|check-?in|showtime|exam\s*date|appointment|due\s*date|meeting|time)\b", ln, re.I):
+            window = f"{ln} {raw_lines[i + 1] if i + 1 < len(raw_lines) else ''}"
+            tm = re.search(r"\b([01]?\d|2[0-3]):[0-5]\d(?:\s?[AP]M)?\b", window, re.I)
+            dm = re.search(r"\b(\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b", window)
+            if tm or dm:
+                dep_dt = " ".join(p for p in [dm.group(1) if dm else "", tm.group(0).upper() if tm else ""] if p)
+                compact = " ".join(
+                    p for p in [
+                        re.sub(r"/20\d{2}$", "", dm.group(1)) if dm else "",
+                        re.sub(r"\s+(AM|PM)$", r"\1", tm.group(0).upper()) if tm else "",
+                    ] if p
+                )
+                facts.append(("time", 96.0, f"When: {dep_dt}"))
+                cards.append((96.0, shorten_for_oled(compact)))
+                break
+
+    # 3. Seat / Coach / Gate / Platform / Room / Token (including multi-line table cells like Seat no -> C)
+    seat_val = ""
+    coach_seat = re.search(r"\bCoach\s*[:#-]?\s*([A-Z0-9]{1,4})\b.*?\b(?:Seat|Berth)\s*(?:no\.?)?\s*[:#-]?\s*([A-Z0-9]{1,4})\b", full_text, re.I)
+    gate_seat = re.search(r"\bGate\s*[:#-]?\s*([A-Z0-9]{1,4})\b.*?\bSeat\s*(?:no\.?)?\s*[:#-]?\s*([A-Z0-9]{1,4})\b", full_text, re.I)
+    seat_direct = re.search(r"\b(?:Seat|Gate|Platform|Room|Screen|Token)\s*(?:no\.?|number)?\s*[:#-]?\s*([A-Z0-9]{1,5})\b", full_text, re.I)
+    if coach_seat:
+        seat_val = f"COACH {coach_seat.group(1).upper()} SEAT {coach_seat.group(2).upper()}"
+    elif gate_seat:
+        seat_val = f"GATE {gate_seat.group(1).upper()} SEAT {gate_seat.group(2).upper()}"
+    elif seat_direct and seat_direct.group(1).upper() not in {"NO", "IS", "ON", "BASIS", "ALLOWED", "S", "DETAILS"}:
+        label_word = re.match(r"[A-Za-z]+", seat_direct.group(0)).group(0).upper()
+        seat_val = f"{label_word} {seat_direct.group(1).upper()}"
+    else:
+        for i, ln in enumerate(raw_lines):
+            if re.search(r"\bseat\s*no\b", ln, re.I):
+                for j in range(i + 1, min(i + 5, len(raw_lines))):
+                    cell = raw_lines[j].strip()
+                    m_cell = re.search(r"(?:^|\s)([A-Z]\d{0,2}|\d{1,2}[A-Z]?)$", cell)
+                    if m_cell and m_cell.group(1).upper() not in {"MALE", "FEMALE", "YRS", "AGE"}:
+                        seat_val = f"SEAT {m_cell.group(1).upper()}"
+                        break
+                if seat_val:
+                    break
+    if seat_val:
+        facts.append(("seat", 95.0, f"Seat/Spot: {seat_val}"))
+        cards.append((95.0, shorten_for_oled(seat_val)))
+
+    # 4. Boarding Point / Venue / Landmark
+    for i, ln in enumerate(raw_lines):
+        if re.search(r"\b(boarding\s*point|landmark|venue)\b", ln, re.I):
+            cleaned = re.sub(r".*\b(boarding\s*point|landmark|venue)\s*[:#-]?\s*", "", ln, flags=re.I).strip()
+            if len(cleaned) >= 4 and not re.fullmatch(r"[\d\s+()-]+", cleaned):
+                facts.append(("boarding", 90.0, f"Location: {cleaned}"))
+                cards.append((90.0, shorten_for_oled(f"BRD {cleaned}")))
+                break
+
+    # 5. Amount / Fare / Total Due (user-relevant cost)
+    amt_m = re.search(
+        r"\b(?:Grand\s*Total|Total\s*(?:Due|Amount|Payable|Paid)?|Net\s*Payable|Amount\s*(?:Due|Payable)?|Ticket\s*Price|Fare)\s*[:#-]?\s*((?:Rs\.?|INR|₹|\$|€)\s*[0-9,]+(?:\.\d{1,2})?)",
+        full_text,
+        re.I,
+    ) or re.search(r"((?:Rs\.?|INR|₹|\$|€)\s*[0-9,]+(?:\.\d{1,2})?)", full_text, re.I)
+    if amt_m:
+        amt = amt_m.group(1).strip()
+        facts.append(("amount", 82.0, f"Amount: {amt}"))
+        cards.append((82.0, shorten_for_oled(amt)))
+
+    # 6. Short PNR / Passcode / SSID (secondary to physical Seat/Time/Location)
+    pnr_m = re.search(r"\bPNR\s*(?:No\.?|Number)?\s*[:#-]?\s*([A-Z0-9]{4,12})\b", full_text, re.I)
+    if pnr_m:
+        pnr = f"PNR {pnr_m.group(1).upper()}"
+        facts.append(("pnr", 78.0, f"PNR: {pnr_m.group(1).upper()}"))
+        cards.append((78.0, shorten_for_oled(pnr)))
+
+    return facts, cards
+
+
 def rank_lines_by_importance(lines):
     """Ranks every line in descending order of importance using:
     1. Trained ML salience probability
@@ -273,30 +370,38 @@ def predict_document(payload: dict) -> dict:
     raw_lines = [
         re.sub(r"\s+", " ", ln).strip()
         for ln in text.splitlines()
-        if len(ln.strip()) >= 2 and not re.fullmatch(r"[-_=|*•.]+", ln.strip())
+        if len(ln.strip()) >= 1 and not re.fullmatch(r"[-_=|*•.]+", ln.strip())
     ]
 
-    # Rank EVERY line strictly by importance (descending)
-    ranked = rank_lines_by_importance(raw_lines)
+    # 1. Extract immediate user-in-a-hurry action facts (Route, Time, Seat/Gate, Location, Amount, PNR)
+    urgent_facts, urgent_cards = extract_urgent_action_facts(raw_lines, text)
+
+    # 2. Rank remaining lines by ML importance (excluding long T&Cs / dropping / admin clutter)
+    ranked = rank_lines_by_importance([ln for ln in raw_lines if len(ln) >= 2])
     ordered_important = [ln for _, _, ln in ranked]
 
-    # Extract universal NER entities from top important lines
     top_text = "\n".join(ordered_important[:10]) if ordered_important else text
     ner_entities = extract_ner_entities(top_text)
 
-    # Dynamic open-domain title & topic
     header = next((ln for ln in raw_lines if 4 <= len(ln) <= 52 and not ln.isdigit()), "")
     category = infer_open_topic(text, filename)
     title = header or (re.sub(r"\.[^.]+$", "", filename) if filename else category)
 
-    # Display every important piece of information ordered by importance
-    summary_notes = "\n".join(ordered_important[:8]) if ordered_important else text[:500]
+    # Merge urgent user-need facts first, then top ML-ranked lines without duplicates
+    summary_list = [txt for _, _, txt in sorted(urgent_facts, key=lambda x: x[1], reverse=True)]
+    for ln in ordered_important:
+        if len(summary_list) >= 8:
+            break
+        if re.search(r"\bdropping\b", ln, re.I):
+            continue
+        if not any(ln.lower()[:18] in s.lower() for s in summary_list):
+            summary_list.append(ln)
+    summary_notes = "\n".join(summary_list[:8]) if summary_list else text[:500]
 
-    # Top 3 most important items for the 128x64 OLED
-    card_candidates = [shorten_for_oled(ln) for ln in ordered_important[:6]]
-    for key in ("LOC", "DATE", "TIME", "SEAT_GATE", "REF_ID", "AMOUNT"):
-        for val in ner_entities.get(key, []):
-            card_candidates.append(shorten_for_oled(val))
+    # Top 3 most urgent cards for the 128x64 OLED (sorted strictly by user urgency)
+    card_candidates = [c for _, c in sorted(urgent_cards, key=lambda x: x[0], reverse=True)]
+    for ln in ordered_important[:5]:
+        card_candidates.append(shorten_for_oled(ln))
 
     glance_cards = []
     for c in card_candidates:
@@ -312,8 +417,8 @@ def predict_document(payload: dict) -> dict:
     while len(glance_cards) < 3:
         glance_cards.append("CHECK NOTEE APP")
 
-    due_date, due_time = parse_due_iso(top_text)
-    top_score = ranked[0][0] if ranked else 0.0
+    due_date, due_time = parse_due_iso("\n".join([txt for _, _, txt in urgent_facts]) or top_text)
+    top_score = urgent_facts[0][1] if urgent_facts else (ranked[0][0] if ranked else 0.0)
     priority = "high" if (due_date or due_time or top_score >= 60.0) else "medium"
 
     return {
@@ -324,7 +429,8 @@ def predict_document(payload: dict) -> dict:
         "glanceCards": glance_cards[:3],
         "details": {
             "entities": ner_entities,
-            "rankedItems": [{"score": s, "text": ln} for s, _, ln in ranked[:8]],
+            "rankedItems": [{"score": s, "text": txt} for _, s, txt in urgent_facts]
+            + [{"score": s, "text": ln} for s, _, ln in ranked[:5]],
         },
         "dueDate": due_date,
         "dueTime": due_time,
