@@ -14,7 +14,8 @@
  *       * Single / Double Click : Cycle top glance card (1 -> 2 -> 3)
  *       * Long Press (700ms)    : Enter Robo Companion modes
  *   - Robo Companion Modes:
- *       * Double Click : Switch Mode (Pet Eyes -> Clock -> Stopwatch -> Pomodoro -> Breathe -> Counter -> Oracle -> Torch)
+ *       * Double Click : Switch Mode (Pet Eyes -> Clock -> Stopwatch ->
+ * Pomodoro -> Breathe -> Counter -> Oracle -> Torch)
  *       * Single Click : Mode action
  *       * Long Press   : Secondary mode action
  *
@@ -23,19 +24,20 @@
  *   - Replies: SAVED or ERROR: ...
  */
 
-#include <Arduino.h>
-#include <Wire.h>
-#include <U8g2lib.h>
-#include <time.h>
 #include "types.h"
-#include <Preferences.h>
-#include <sys/time.h>
+#include <Arduino.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
+#include <Preferences.h>
+#include <U8g2lib.h>
+#include <Wire.h>
+#include <sys/time.h>
+#include <time.h>
 
-// Set to 1 (and select Tools -> Partition Scheme -> Huge APP) to enable Wi-Fi NTP sync.
-// Kept 0 by default so BLE + all modes fit comfortably in the default 1.25MB partition.
+// Set to 1 (and select Tools -> Partition Scheme -> Huge APP) to enable Wi-Fi
+// NTP sync. Kept 0 by default so BLE + all modes fit comfortably in the
+// default 1.25MB partition.
 #define ENABLE_WIFI_NTP 0
 #if ENABLE_WIFI_NTP
 #include <WiFi.h>
@@ -52,17 +54,18 @@
 
 // Optional Wi-Fi credentials for automatic NTP time sync.
 // Leave empty ("") to run offline using the compile-time clock fallback.
-const char* WIFI_SSID = "";
-const char* WIFI_PASS = "";
+const char *WIFI_SSID = "";
+const char *WIFI_PASS = "";
 
-// Timezone offset in seconds (e.g., IST +05:30 = 19800, UTC = 0, EST -05:00 = -18000)
+// Timezone offset in seconds (e.g., IST +05:30 = 19800, UTC = 0, EST -05:00 =
+// -18000)
 const long GMT_OFFSET_SEC = 19800;
-const int  DAYLIGHT_OFFSET_SEC = 0;
+const int DAYLIGHT_OFFSET_SEC = 0;
 
 // ============================================================================
 // DISPLAY INSTANCE (SH1106 128x64 HW I2C)
 // ============================================================================
-U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
+U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, /* reset=*/U8X8_PIN_NONE);
 static bool oledReady = false;
 static unsigned long oledRetryAt = 0;
 
@@ -72,7 +75,8 @@ static bool oledResponds() {
 }
 
 static void serviceOled() {
-  if (oledReady || (int32_t)(millis() - oledRetryAt) < 0) return;
+  if (oledReady || (int32_t)(millis() - oledRetryAt) < 0)
+    return;
   if (Wire.begin(SDA_PIN, SCL_PIN, 100000) && oledResponds()) {
     u8g2.setBusClock(100000);
     u8g2.setI2CAddress(OLED_I2C_ADDR * 2);
@@ -81,7 +85,8 @@ static void serviceOled() {
     oledReady = true;
     Serial.println("OLED responding at 0x3C");
   } else {
-    Serial.println("OLED not responding: check SDA GPIO8, SCL GPIO9, 3V3 and GND");
+    Serial.println(
+        "OLED not responding: check SDA GPIO8, SCL GPIO9, 3V3 and GND");
   }
   oledRetryAt = millis() + 5000;
 }
@@ -107,10 +112,10 @@ struct ButtonState {
   unsigned long adaptiveDoubleClickMs = 380;
 } btn;
 
-const unsigned long DEBOUNCE_MS          = 15;
-const unsigned long MIN_DOUBLE_CLICK_MS  = 240;
-const unsigned long MAX_DOUBLE_CLICK_MS  = 560;
-const unsigned long LONG_PRESS_MS        = 650;
+const unsigned long DEBOUNCE_MS = 15;
+const unsigned long MIN_DOUBLE_CLICK_MS = 240;
+const unsigned long MAX_DOUBLE_CLICK_MS = 560;
+const unsigned long LONG_PRESS_MS = 650;
 
 ButtonEvent pollButton() {
   unsigned long now = millis();
@@ -138,10 +143,14 @@ ButtonEvent pollButton() {
           if (btn.clickCount >= 2) {
             btn.clickCount = 0;
             // Adapt double-tap window to this user's natural tapping speed
-            unsigned long target = (unsigned long)(btn.secondTapGap * 1.45f) + 60;
-            if (target < MIN_DOUBLE_CLICK_MS) target = MIN_DOUBLE_CLICK_MS;
-            if (target > MAX_DOUBLE_CLICK_MS) target = MAX_DOUBLE_CLICK_MS;
-            btn.adaptiveDoubleClickMs = (btn.adaptiveDoubleClickMs * 3 + target) / 4;
+            unsigned long target =
+                (unsigned long)(btn.secondTapGap * 1.45f) + 60;
+            if (target < MIN_DOUBLE_CLICK_MS)
+              target = MIN_DOUBLE_CLICK_MS;
+            if (target > MAX_DOUBLE_CLICK_MS)
+              target = MAX_DOUBLE_CLICK_MS;
+            btn.adaptiveDoubleClickMs =
+                (btn.adaptiveDoubleClickMs * 3 + target) / 4;
             return BTN_DOUBLE_CLICK;
           }
         }
@@ -174,10 +183,12 @@ bool ntpSynced = false;
 bool wifiConnecting = false;
 unsigned long wifiStartMs = 0;
 
-int monthFromStr(const char* m) {
-  const char* months[] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+int monthFromStr(const char *m) {
+  const char *months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
   for (int i = 0; i < 12; i++) {
-    if (strncmp(m, months[i], 3) == 0) return i;
+    if (strncmp(m, months[i], 3) == 0)
+      return i;
   }
   return 0;
 }
@@ -190,20 +201,21 @@ void initFallbackClock() {
 
   struct tm t = {0};
   t.tm_year = year - 1900;
-  t.tm_mon  = monthFromStr(mStr);
+  t.tm_mon = monthFromStr(mStr);
   t.tm_mday = day;
   t.tm_hour = hh;
-  t.tm_min  = mm;
-  t.tm_sec  = ss;
+  t.tm_min = mm;
+  t.tm_sec = ss;
 
   time_t epoch = mktime(&t);
-  struct timeval tv = { .tv_sec = epoch, .tv_usec = 0 };
+  struct timeval tv = {.tv_sec = epoch, .tv_usec = 0};
   settimeofday(&tv, nullptr);
 }
 
 void startNtpSync() {
 #if ENABLE_WIFI_NTP
-  if (strlen(WIFI_SSID) == 0) return;
+  if (strlen(WIFI_SSID) == 0)
+    return;
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   wifiConnecting = true;
@@ -214,11 +226,14 @@ void startNtpSync() {
 void updateNtpSync() {
 #if ENABLE_WIFI_NTP
   if (!wifiConnecting) {
-    if (WiFi.status() == WL_CONNECTED && sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) ntpSynced = true;
+    if (WiFi.status() == WL_CONNECTED &&
+        sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED)
+      ntpSynced = true;
     return;
   }
   if (WiFi.status() == WL_CONNECTED) {
-    configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET_SEC, "pool.ntp.org", "time.nist.gov");
+    configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET_SEC, "pool.ntp.org",
+               "time.nist.gov");
     ntpSynced = false;
     wifiConnecting = false;
   } else if (millis() - wifiStartMs > 12000) {
@@ -264,10 +279,9 @@ struct Stopwatch {
 // ============================================================================
 // CUTE PET EYES ENGINE
 // ============================================================================
-const char* emotionNames[EMO_COUNT] = {
-  "CHILL", "YAY!", "LOVE U", "UWU", "SHINY!", "HEHE ;)",
-  "BLEP :P", "WHOA!", "DIZZY", "SLEEPY", "MEH...", "GRRR!!"
-};
+const char *emotionNames[EMO_COUNT] = {
+    "CHILL",   "YAY!",  "LOVE U", "UWU",    "SHINY!", "HEHE ;)",
+    "BLEP :P", "WHOA!", "DIZZY",  "SLEEPY", "MEH...", "GRRR!!"};
 
 struct EyeParams {
   float xOffset;
@@ -297,7 +311,7 @@ struct PetState {
   uint8_t petCombo = 0;
   unsigned long lastPetMs = 0;
 
-  const char* thoughtText = "";
+  const char *thoughtText = "";
   unsigned long thoughtUntil = 0;
 
   EyeParams curL = {0, 0, 32, 34, 8};
@@ -306,16 +320,19 @@ struct PetState {
   EyeParams tgtR = {0, 0, 32, 34, 8};
 } pet;
 
-void showThought(const char* msg, unsigned long durationMs = 1800) {
+void showThought(const char *msg, unsigned long durationMs = 1800) {
   pet.thoughtText = msg;
   pet.thoughtUntil = millis() + durationMs;
 }
 
 void drawSafeRBox(int x, int y, int w, int h, int r) {
-  if (w < 2 || h < 2) return;
+  if (w < 2 || h < 2)
+    return;
   int maxR = min(w, h) / 2;
-  if (r > maxR) r = maxR;
-  if (r < 0) r = 0;
+  if (r > maxR)
+    r = maxR;
+  if (r < 0)
+    r = 0;
   u8g2.drawRBox(x, y, w, h, r);
 }
 
@@ -323,9 +340,8 @@ void drawHeart(int cx, int cy, int size) {
   int r = size / 2;
   u8g2.drawDisc(cx - r + 1, cy - r / 2, r);
   u8g2.drawDisc(cx + r - 1, cy - r / 2, r);
-  u8g2.drawTriangle(cx - size + 1, cy - r / 4,
-                    cx + size - 1, cy - r / 4,
-                    cx, cy + size);
+  u8g2.drawTriangle(cx - size + 1, cy - r / 4, cx + size - 1, cy - r / 4, cx,
+                    cy + size);
 }
 
 void setEmotion(Emotion e) {
@@ -335,62 +351,60 @@ void setEmotion(Emotion e) {
   pet.targetGazeY = 0;
 
   switch (e) {
-    case EMO_NORMAL:
-      pet.tgtL = {0, 0, 32, 34, 9};
-      pet.tgtR = {0, 0, 32, 34, 9};
-      break;
-    case EMO_HAPPY:
-      pet.tgtL = {0, -2, 34, 24, 10};
-      pet.tgtR = {0, -2, 34, 24, 10};
-      break;
-    case EMO_LOVE:
-      pet.tgtL = {0, 0, 32, 32, 10};
-      pet.tgtR = {0, 0, 32, 32, 10};
-      break;
-    case EMO_UWU:
-      pet.tgtL = {0, 2, 32, 22, 10};
-      pet.tgtR = {0, 2, 32, 22, 10};
-      break;
-    case EMO_STARRY:
-      pet.tgtL = {0, -1, 34, 34, 12};
-      pet.tgtR = {0, -1, 34, 34, 12};
-      break;
-    case EMO_WINK:
-      pet.tgtL = {0, 0, 32, 34, 9};
-      pet.tgtR = {0, 4, 34, 6, 3};
-      break;
-    case EMO_DERP:
-      pet.tgtL = {0, -2, 32, 32, 16};
-      pet.tgtR = {0, 2, 30, 30, 15};
-      break;
-    case EMO_SURPRISED:
-      pet.tgtL = {0, -2, 34, 42, 14};
-      pet.tgtR = {0, -2, 34, 42, 14};
-      break;
-    case EMO_DIZZY:
-      pet.tgtL = {0, -2, 30, 30, 15};
-      pet.tgtR = {0, 2, 24, 24, 12};
-      break;
-    case EMO_SLEEPY:
-      pet.tgtL = {0, 6, 34, 12, 5};
-      pet.tgtR = {0, 6, 34, 12, 5};
-      break;
-    case EMO_GRUMPY:
-      pet.tgtL = {0, 2, 34, 22, 6};
-      pet.tgtR = {0, 2, 34, 22, 6};
-      break;
-    case EMO_ANGRY:
-      pet.tgtL = {0, 1, 34, 26, 6};
-      pet.tgtR = {0, 1, 34, 26, 6};
-      break;
-    default:
-      break;
+  case EMO_NORMAL:
+    pet.tgtL = {0, 0, 32, 34, 9};
+    pet.tgtR = {0, 0, 32, 34, 9};
+    break;
+  case EMO_HAPPY:
+    pet.tgtL = {0, -2, 34, 24, 10};
+    pet.tgtR = {0, -2, 34, 24, 10};
+    break;
+  case EMO_LOVE:
+    pet.tgtL = {0, 0, 32, 32, 10};
+    pet.tgtR = {0, 0, 32, 32, 10};
+    break;
+  case EMO_UWU:
+    pet.tgtL = {0, 2, 32, 22, 10};
+    pet.tgtR = {0, 2, 32, 22, 10};
+    break;
+  case EMO_STARRY:
+    pet.tgtL = {0, -1, 34, 34, 12};
+    pet.tgtR = {0, -1, 34, 34, 12};
+    break;
+  case EMO_WINK:
+    pet.tgtL = {0, 0, 32, 34, 9};
+    pet.tgtR = {0, 4, 34, 6, 3};
+    break;
+  case EMO_DERP:
+    pet.tgtL = {0, -2, 32, 32, 16};
+    pet.tgtR = {0, 2, 30, 30, 15};
+    break;
+  case EMO_SURPRISED:
+    pet.tgtL = {0, -2, 34, 42, 14};
+    pet.tgtR = {0, -2, 34, 42, 14};
+    break;
+  case EMO_DIZZY:
+    pet.tgtL = {0, -2, 30, 30, 15};
+    pet.tgtR = {0, 2, 24, 24, 12};
+    break;
+  case EMO_SLEEPY:
+    pet.tgtL = {0, 6, 34, 12, 5};
+    pet.tgtR = {0, 6, 34, 12, 5};
+    break;
+  case EMO_GRUMPY:
+    pet.tgtL = {0, 2, 34, 22, 6};
+    pet.tgtR = {0, 2, 34, 22, 6};
+    break;
+  case EMO_ANGRY:
+    pet.tgtL = {0, 1, 34, 26, 6};
+    pet.tgtR = {0, 1, 34, 26, 6};
+    break;
+  default:
+    break;
   }
 }
 
-float lerpVal(float a, float b, float t) {
-  return a + (b - a) * t;
-}
+float lerpVal(float a, float b, float t) { return a + (b - a) * t; }
 
 Emotion pickSmartEmotion() {
   time_t nowSec = time(nullptr);
@@ -402,63 +416,67 @@ Emotion pickSmartEmotion() {
 
   if (hr >= 23 || hr < 6) {
     weights[EMO_SLEEPY] = 36;
-    weights[EMO_UWU]    = 18;
+    weights[EMO_UWU] = 18;
     weights[EMO_GRUMPY] = 12;
-    weights[EMO_ANGRY]  = 8;
+    weights[EMO_ANGRY] = 8;
   } else if (hr >= 6 && hr < 10) {
-    weights[EMO_HAPPY]     = 24;
-    weights[EMO_STARRY]    = 18;
-    weights[EMO_WINK]      = 16;
-    weights[EMO_DERP]      = 14;
+    weights[EMO_HAPPY] = 24;
+    weights[EMO_STARRY] = 18;
+    weights[EMO_WINK] = 16;
+    weights[EMO_DERP] = 14;
     weights[EMO_SURPRISED] = 12;
   } else if (hr >= 10 && hr < 18) {
-    weights[EMO_HAPPY]     = 18;
-    weights[EMO_UWU]       = 16;
-    weights[EMO_DERP]      = 16;
-    weights[EMO_STARRY]    = 14;
-    weights[EMO_WINK]      = 14;
-    weights[EMO_ANGRY]     = 12;
-    weights[EMO_GRUMPY]    = 10;
-    weights[EMO_DIZZY]     = 10;
+    weights[EMO_HAPPY] = 18;
+    weights[EMO_UWU] = 16;
+    weights[EMO_DERP] = 16;
+    weights[EMO_STARRY] = 14;
+    weights[EMO_WINK] = 14;
+    weights[EMO_ANGRY] = 12;
+    weights[EMO_GRUMPY] = 10;
+    weights[EMO_DIZZY] = 10;
     weights[EMO_SURPRISED] = 10;
   } else {
-    weights[EMO_LOVE]   = 20;
-    weights[EMO_UWU]    = 20;
-    weights[EMO_HAPPY]  = 18;
-    weights[EMO_DERP]   = 14;
-    weights[EMO_WINK]   = 14;
-    weights[EMO_ANGRY]  = 8;
+    weights[EMO_LOVE] = 20;
+    weights[EMO_UWU] = 20;
+    weights[EMO_HAPPY] = 18;
+    weights[EMO_DERP] = 14;
+    weights[EMO_WINK] = 14;
+    weights[EMO_ANGRY] = 8;
   }
 
   if (pet.affection < 35.0f) {
-    weights[EMO_ANGRY]  += 25;
+    weights[EMO_ANGRY] += 25;
     weights[EMO_GRUMPY] += 20;
   } else if (pet.affection > 80.0f) {
-    weights[EMO_LOVE]   += 15;
-    weights[EMO_UWU]    += 15;
+    weights[EMO_LOVE] += 15;
+    weights[EMO_UWU] += 15;
     weights[EMO_STARRY] += 12;
   }
 
   if (pet.energy < 30.0f) {
     weights[EMO_SLEEPY] += 25;
-    weights[EMO_DIZZY]  += 10;
+    weights[EMO_DIZZY] += 10;
   }
 
   for (int i = 0; i < EMO_COUNT; i++) {
-    if (weights[i] < 4) weights[i] = 4;
+    if (weights[i] < 4)
+      weights[i] = 4;
   }
 
   weights[pet.emotion] = 0;
 
   int total = 0;
-  for (int i = 0; i < EMO_COUNT; i++) total += weights[i];
-  if (total <= 0) return EMO_NORMAL;
+  for (int i = 0; i < EMO_COUNT; i++)
+    total += weights[i];
+  if (total <= 0)
+    return EMO_NORMAL;
 
   int roll = random(0, total);
   int acc = 0;
   for (int i = 0; i < EMO_COUNT; i++) {
     acc += weights[i];
-    if (roll < acc) return (Emotion)i;
+    if (roll < acc)
+      return (Emotion)i;
   }
   return EMO_NORMAL;
 }
@@ -475,12 +493,12 @@ void onPetInteraction() {
   pet.lastPetMs = now;
 
   pet.affection = min(100.0f, pet.affection + 12.0f);
-  pet.energy    = min(100.0f, pet.energy + 5.0f);
+  pet.energy = min(100.0f, pet.energy + 5.0f);
 
   pet.curL.height *= 0.55f;
   pet.curR.height *= 0.55f;
-  pet.curL.width  *= 1.15f;
-  pet.curR.width  *= 1.15f;
+  pet.curL.width *= 1.15f;
+  pet.curR.width *= 1.15f;
 
   uint8_t step = (pet.petCombo - 1) % 6;
   if (step == 0) {
@@ -544,12 +562,13 @@ void updatePet() {
     } else if (nextEmo == EMO_GRUMPY && pet.affection < 40.0f) {
       showThought("MISS U...", 1600);
     } else if (random(0, 4) == 0) {
-      const char* quips[4] = {"BEEP BOOP", "SNACK?", "HI FREN!", "PET ME!"};
+      const char *quips[4] = {"BEEP BOOP", "SNACK?", "HI FREN!", "PET ME!"};
       showThought(quips[random(0, 4)], 1400);
     }
   }
 
-  if (!pet.blinking && (now - pet.lastBlink > (unsigned long)random(2800, 5200))) {
+  if (!pet.blinking &&
+      (now - pet.lastBlink > (unsigned long)random(2800, 5200))) {
     pet.blinking = true;
     pet.blinkStart = now;
   }
@@ -575,15 +594,15 @@ void updatePet() {
 
   pet.curL.xOffset = lerpVal(pet.curL.xOffset, pet.tgtL.xOffset, speed);
   pet.curL.yOffset = lerpVal(pet.curL.yOffset, pet.tgtL.yOffset, speed);
-  pet.curL.width   = lerpVal(pet.curL.width,   pet.tgtL.width,   speed);
-  pet.curL.height  = lerpVal(pet.curL.height,  pet.tgtL.height,  speed);
-  pet.curL.radius  = lerpVal(pet.curL.radius,  pet.tgtL.radius,  speed);
+  pet.curL.width = lerpVal(pet.curL.width, pet.tgtL.width, speed);
+  pet.curL.height = lerpVal(pet.curL.height, pet.tgtL.height, speed);
+  pet.curL.radius = lerpVal(pet.curL.radius, pet.tgtL.radius, speed);
 
   pet.curR.xOffset = lerpVal(pet.curR.xOffset, pet.tgtR.xOffset, speed);
   pet.curR.yOffset = lerpVal(pet.curR.yOffset, pet.tgtR.yOffset, speed);
-  pet.curR.width   = lerpVal(pet.curR.width,   pet.tgtR.width,   speed);
-  pet.curR.height  = lerpVal(pet.curR.height,  pet.tgtR.height,  speed);
-  pet.curR.radius  = lerpVal(pet.curR.radius,  pet.tgtR.radius,  speed);
+  pet.curR.width = lerpVal(pet.curR.width, pet.tgtR.width, speed);
+  pet.curR.height = lerpVal(pet.curR.height, pet.tgtR.height, speed);
+  pet.curR.radius = lerpVal(pet.curR.radius, pet.tgtR.radius, speed);
 }
 
 void drawSparkle(int cx, int cy, int r) {
@@ -614,19 +633,19 @@ void drawAngerMark(int x, int y) {
 void renderPet() {
   float breath = sin(millis() * 0.0035f) * 1.5f;
   int shakeX = (pet.emotion == EMO_ANGRY && ((millis() / 70) % 2 == 0)) ? 1 : 0;
-  const int leftCX  = 38 + (int)pet.gazeX + shakeX;
+  const int leftCX = 38 + (int)pet.gazeX + shakeX;
   const int rightCX = 90 + (int)pet.gazeX + shakeX;
-  const int baseCY  = 30 + (int)pet.gazeY + (int)breath;
+  const int baseCY = 30 + (int)pet.gazeY + (int)breath;
 
   int lW = (int)pet.curL.width;
   int lH = pet.blinking ? 4 : (int)pet.curL.height;
   int rW = (int)pet.curR.width;
   int rH = pet.blinking ? 4 : (int)pet.curR.height;
 
-  int lX = leftCX  + (int)pet.curL.xOffset - lW / 2;
-  int lY = baseCY  + (int)pet.curL.yOffset - lH / 2;
+  int lX = leftCX + (int)pet.curL.xOffset - lW / 2;
+  int lY = baseCY + (int)pet.curL.yOffset - lH / 2;
   int rX = rightCX + (int)pet.curR.xOffset - rW / 2;
-  int rY = baseCY  + (int)pet.curR.yOffset - rH / 2;
+  int rY = baseCY + (int)pet.curR.yOffset - rH / 2;
 
   if (pet.blinking) {
     u8g2.setDrawColor(1);
@@ -645,7 +664,7 @@ void renderPet() {
     drawSafeRBox(lX, lY, lW, lH, (int)pet.curL.radius);
     drawSafeRBox(rX, rY, rW, rH, (int)pet.curR.radius);
     u8g2.setDrawColor(0);
-    u8g2.drawDisc(leftCX,  lY + lH + 4, 14);
+    u8g2.drawDisc(leftCX, lY + lH + 4, 14);
     u8g2.drawDisc(rightCX, rY + rH + 4, 14);
     u8g2.setDrawColor(1);
     if ((millis() / 350) % 2 == 0) {
@@ -657,7 +676,7 @@ void renderPet() {
     drawSafeRBox(lX, lY, lW, lH, (int)pet.curL.radius);
     drawSafeRBox(rX, rY, rW, rH, (int)pet.curR.radius);
     u8g2.setDrawColor(0);
-    u8g2.drawDisc(leftCX,  lY - 4, 14);
+    u8g2.drawDisc(leftCX, lY - 4, 14);
     u8g2.drawDisc(rightCX, rY - 4, 14);
     u8g2.setDrawColor(1);
   } else if (pet.emotion == EMO_STARRY) {
@@ -707,7 +726,8 @@ void renderPet() {
       u8g2.drawBox(lX - 1, lY - 1, lW + 2, 8);
       u8g2.drawBox(rX - 1, rY - 1, rW + 2, 8);
     } else if (pet.emotion == EMO_ANGRY) {
-      u8g2.drawTriangle(lX - 2, lY - 2, lX + lW + 2, lY - 2, lX + lW + 2, lY + 14);
+      u8g2.drawTriangle(lX - 2, lY - 2, lX + lW + 2, lY - 2, lX + lW + 2,
+                        lY + 14);
       u8g2.drawTriangle(rX - 2, rY - 2, rX + rW + 2, rY - 2, rX - 2, rY + 14);
       u8g2.setDrawColor(1);
       if ((millis() / 220) % 2 == 0) {
@@ -724,7 +744,8 @@ void renderPet() {
   }
 
   if (pet.emotion == EMO_HAPPY || pet.emotion == EMO_LOVE ||
-      pet.emotion == EMO_WINK || pet.emotion == EMO_UWU || pet.emotion == EMO_STARRY) {
+      pet.emotion == EMO_WINK || pet.emotion == EMO_UWU ||
+      pet.emotion == EMO_STARRY) {
     drawCheekBlush(20, 46 + (int)breath);
     drawCheekBlush(108, 46 + (int)breath);
   }
@@ -732,9 +753,14 @@ void renderPet() {
   int my = 50 + (int)breath;
   if (pet.emotion == EMO_HAPPY || pet.emotion == EMO_LOVE ||
       pet.emotion == EMO_UWU || pet.emotion == EMO_STARRY) {
-    u8g2.drawPixel(60, my);     u8g2.drawPixel(61, my + 1); u8g2.drawPixel(62, my + 1);
-    u8g2.drawPixel(63, my);     u8g2.drawPixel(64, my);
-    u8g2.drawPixel(65, my + 1); u8g2.drawPixel(66, my + 1); u8g2.drawPixel(67, my);
+    u8g2.drawPixel(60, my);
+    u8g2.drawPixel(61, my + 1);
+    u8g2.drawPixel(62, my + 1);
+    u8g2.drawPixel(63, my);
+    u8g2.drawPixel(64, my);
+    u8g2.drawPixel(65, my + 1);
+    u8g2.drawPixel(66, my + 1);
+    u8g2.drawPixel(67, my);
   } else if (pet.emotion == EMO_DERP || pet.emotion == EMO_WINK) {
     u8g2.drawHLine(59, my, 10);
     u8g2.drawRBox(63, my, 5, 6, 2);
@@ -747,9 +773,12 @@ void renderPet() {
   } else if (pet.emotion == EMO_GRUMPY) {
     u8g2.drawHLine(60, my + 1, 8);
   } else {
-    u8g2.drawPixel(61, my);     u8g2.drawPixel(62, my + 1);
-    u8g2.drawPixel(63, my + 1); u8g2.drawPixel(64, my + 1);
-    u8g2.drawPixel(65, my + 1); u8g2.drawPixel(66, my);
+    u8g2.drawPixel(61, my);
+    u8g2.drawPixel(62, my + 1);
+    u8g2.drawPixel(63, my + 1);
+    u8g2.drawPixel(64, my + 1);
+    u8g2.drawPixel(65, my + 1);
+    u8g2.drawPixel(66, my);
   }
 
   if (pet.autoCycle) {
@@ -777,28 +806,28 @@ void renderClock() {
   localtime_r(&nowSec, &tmNow);
 
   int displayHour = tmNow.tm_hour;
-  const char* ampm = "";
+  const char *ampm = "";
   if (!use24Hour) {
     ampm = (displayHour >= 12) ? "PM" : "AM";
     displayHour = displayHour % 12;
-    if (displayHour == 0) displayHour = 12;
+    if (displayHour == 0)
+      displayHour = 12;
   }
 
   char timeBuf[16];
-  const char* sep = ((millis() / 500) % 2 == 0) ? ":" : " ";
-  snprintf(timeBuf, sizeof(timeBuf), "%02d%s%02d", displayHour, sep, tmNow.tm_min);
+  const char *sep = ((millis() / 500) % 2 == 0) ? ":" : " ";
+  snprintf(timeBuf, sizeof(timeBuf), "%02d%s%02d", displayHour, sep,
+           tmNow.tm_min);
 
   char secBuf[8];
   snprintf(secBuf, sizeof(secBuf), ":%02d", tmNow.tm_sec);
 
-  const char* days[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
-  const char* months[] = {"JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"};
+  const char *days[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  const char *months[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                          "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
   char dateBuf[24];
-  snprintf(dateBuf, sizeof(dateBuf), "%s %02d %s %04d",
-           days[tmNow.tm_wday % 7],
-           tmNow.tm_mday,
-           months[tmNow.tm_mon % 12],
-           tmNow.tm_year + 1900);
+  snprintf(dateBuf, sizeof(dateBuf), "%s %02d %s %04d", days[tmNow.tm_wday % 7],
+           tmNow.tm_mday, months[tmNow.tm_mon % 12], tmNow.tm_year + 1900);
 
   u8g2.setFont(u8g2_font_6x10_tr);
   int dw = u8g2.getStrWidth(dateBuf);
@@ -852,13 +881,13 @@ void renderStopwatch() {
   unsigned long totalSec = ms / 1000;
   unsigned long mins = totalSec / 60;
   unsigned long secs = totalSec % 60;
-  unsigned long cs   = (ms % 1000) / 10;
+  unsigned long cs = (ms % 1000) / 10;
 
   u8g2.setDrawColor(1);
   u8g2.setFont(u8g2_font_6x10_tr);
   u8g2.drawStr(4, 11, "STOPWATCH");
 
-  const char* statusStr = sw.running ? "RUN" : (ms > 0 ? "PAUSE" : "READY");
+  const char *statusStr = sw.running ? "RUN" : (ms > 0 ? "PAUSE" : "READY");
   int swW = u8g2.getStrWidth(statusStr) + 8;
   u8g2.drawRBox(124 - swW, 2, swW, 11, 3);
   u8g2.setDrawColor(0);
@@ -894,7 +923,7 @@ void renderStopwatch() {
 // ============================================================================
 struct PomodoroTimer {
   static const unsigned long FOCUS_MS = 25UL * 60UL * 1000UL;
-  static const unsigned long BREAK_MS =  5UL * 60UL * 1000UL;
+  static const unsigned long BREAK_MS = 5UL * 60UL * 1000UL;
 
   bool running = false;
   bool isBreak = false;
@@ -905,7 +934,8 @@ struct PomodoroTimer {
   bool finishedFlash = false;
 
   void update() {
-    if (!running) return;
+    if (!running)
+      return;
     unsigned long now = millis();
     unsigned long dt = now - lastTickMs;
     lastTickMs = now;
@@ -955,8 +985,7 @@ void renderPomodoro() {
   u8g2.drawStr(4, 11, pomo.isBreak ? "BREAK TIME" : "FOCUS DESK");
 
   char sessBuf[12];
-  snprintf(sessBuf, sizeof(sessBuf), "#%u %s",
-           pomo.completedSessions,
+  snprintf(sessBuf, sizeof(sessBuf), "#%u %s", pomo.completedSessions,
            pomo.running ? "RUN" : "PAUSE");
   int swW = u8g2.getStrWidth(sessBuf);
   u8g2.drawStr(124 - swW, 11, sessBuf);
@@ -997,21 +1026,21 @@ struct OracleGame {
   }
 
   void update() {
-    if (!rolling) return;
+    if (!rolling)
+      return;
     if (millis() - rollStartMs > 650) {
       rolling = false;
       resultIdx = random(0, 8);
-      diceVal   = random(1, 7);
+      diceVal = random(1, 7);
       coinHeads = random(0, 2) == 0;
     }
   }
 } oracle;
 
 void renderOracle() {
-  const char* answers[8] = {
-    "YES! DO IT", "DEFINITELY", "MAYBE...", "ASK LATER",
-    "NOPE!", "100% SURE", "NAP FIRST", "GOOD VIBES"
-  };
+  const char *answers[8] = {"YES! DO IT", "DEFINITELY", "MAYBE...",
+                            "ASK LATER",  "NOPE!",      "100% SURE",
+                            "NAP FIRST",  "GOOD VIBES"};
 
   u8g2.setDrawColor(1);
   u8g2.setFont(u8g2_font_6x10_tr);
@@ -1022,12 +1051,12 @@ void renderOracle() {
     int shakeX = ((millis() / 60) % 2 == 0) ? -2 : 2;
     int shakeY = ((millis() / 90) % 2 == 0) ? -1 : 1;
     u8g2.drawRFrame(14 + shakeX, 20 + shakeY, 100, 28, 8);
-    const char* spin = ((millis() / 120) % 2 == 0) ? "ROLLING." : "ROLLING..";
+    const char *spin = ((millis() / 120) % 2 == 0) ? "ROLLING." : "ROLLING..";
     u8g2.setFont(u8g2_font_logisoso16_tr);
     int w = u8g2.getStrWidth(spin);
     u8g2.drawStr((128 - w) / 2 + shakeX, 40 + shakeY, spin);
   } else if (!oracle.diceMode) {
-    const char* ans = answers[oracle.resultIdx];
+    const char *ans = answers[oracle.resultIdx];
     u8g2.setFont(u8g2_font_logisoso16_tr);
     int w = u8g2.getStrWidth(ans);
     u8g2.drawRBox(6, 20, 116, 28, 7);
@@ -1036,8 +1065,7 @@ void renderOracle() {
     u8g2.setDrawColor(1);
   } else {
     char buf[20];
-    snprintf(buf, sizeof(buf), "D6:%d  %s",
-             oracle.diceVal,
+    snprintf(buf, sizeof(buf), "D6:%d  %s", oracle.diceVal,
              oracle.coinHeads ? "HEADS" : "TAILS");
     u8g2.setFont(u8g2_font_logisoso16_tr);
     int w = u8g2.getStrWidth(buf);
@@ -1062,7 +1090,8 @@ struct BreatheCoach {
 
   void toggleActive() {
     active = !active;
-    if (active) phaseStartMs = millis();
+    if (active)
+      phaseStartMs = millis();
   }
 
   void switchPattern() {
@@ -1078,7 +1107,7 @@ void renderBreathe() {
   u8g2.drawHLine(4, 14, 120);
 
   int r = 14;
-  const char* label = "PAUSED";
+  const char *label = "PAUSED";
   if (breathe.active) {
     unsigned long elapsed = millis() - breathe.phaseStartMs;
     if (!breathe.calmMode) {
@@ -1135,9 +1164,7 @@ struct TallyCounter {
     lastBumpMs = millis();
   }
 
-  void reset() {
-    count = 0;
-  }
+  void reset() { count = 0; }
 } tally;
 
 void renderCounter() {
@@ -1180,7 +1207,8 @@ struct MiniTorch {
 
   void applyContrast() {
     const uint8_t levels[3] = {60, 150, 255};
-    if (oledReady) u8g2.setContrast(levels[level % 3]);
+    if (oledReady)
+      u8g2.setContrast(levels[level % 3]);
   }
 
   void cycleBrightness() {
@@ -1233,7 +1261,8 @@ void wakeDisplay() {
 }
 
 void updateAutoDim() {
-  if (!autoDimEnabled) return;
+  if (!autoDimEnabled)
+    return;
   unsigned long timeoutMs = 15000UL;
   if (!isDimmed && (millis() - lastActivityMs > timeoutMs)) {
     isDimmed = true;
@@ -1247,18 +1276,29 @@ void updateAutoDim() {
 // MODE TOAST OVERLAY
 // ============================================================================
 void renderModeToast() {
-  if (millis() > modeToastUntil) return;
-  const char* label = "";
-  if (currentMode == MODE_PET)            label = "PET MODE";
-  else if (currentMode == MODE_GLANCE)    label = "NOTEE GLANCE";
-  else if (currentMode == MODE_DECK)      label = "CUE DECK";
-  else if (currentMode == MODE_CLOCK)     label = "TIME & DATE";
-  else if (currentMode == MODE_STOPWATCH) label = "STOPWATCH";
-  else if (currentMode == MODE_POMODORO)  label = "POMODORO";
-  else if (currentMode == MODE_BREATHE)   label = "BREATHE";
-  else if (currentMode == MODE_COUNTER)   label = "TALLY +1";
-  else if (currentMode == MODE_ORACLE)    label = "ASK ROBO";
-  else if (currentMode == MODE_TORCH)     label = "MINI TORCH";
+  if (millis() > modeToastUntil)
+    return;
+  const char *label = "";
+  if (currentMode == MODE_PET)
+    label = "PET MODE";
+  else if (currentMode == MODE_GLANCE)
+    label = "NOTEE GLANCE";
+  else if (currentMode == MODE_DECK)
+    label = "CUE DECK";
+  else if (currentMode == MODE_CLOCK)
+    label = "TIME & DATE";
+  else if (currentMode == MODE_STOPWATCH)
+    label = "STOPWATCH";
+  else if (currentMode == MODE_POMODORO)
+    label = "POMODORO";
+  else if (currentMode == MODE_BREATHE)
+    label = "BREATHE";
+  else if (currentMode == MODE_COUNTER)
+    label = "TALLY +1";
+  else if (currentMode == MODE_ORACLE)
+    label = "ASK ROBO";
+  else if (currentMode == MODE_TORCH)
+    label = "MINI TORCH";
 
   u8g2.setFont(u8g2_font_5x7_tr);
   int w = u8g2.getStrWidth(label) + 12;
@@ -1292,17 +1332,19 @@ bool storageReady = false;
 
 uint8_t glanceIndex = 0;
 uint8_t glanceCount = 2;
-char glanceCards[3][22] = {"WAITING FOR SYNC", "OPEN NOTEE APP", ""};
+char glanceCards[MAX_CARDS][22] = {
+    "WAITING FOR SYNC", "OPEN NOTEE APP", "", "", "", "", "", ""};
 
 uint8_t deckIndex = 0;
 uint8_t deckCount = 2;
 char pocketHeader[17] = "NOTEE GLANCE";
 char deckTitle[22] = "";
 bool hasDeckTitle = false;
-char deckCards[MAX_CARDS][22] = {"NO DECK ITEMS", "ADD IN NOTEE APP", "", "", "", "", "", ""};
+char deckCards[MAX_CARDS][22] = {
+    "NO DECK ITEMS", "ADD IN NOTEE APP", "", "", "", "", "", ""};
 
 #define NOTEE_BLE_SERVICE_UUID "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
-#define NOTEE_BLE_CHAR_UUID    "beb5483e-36e1-4688-b7f5-ea07361b26a8"
+#define NOTEE_BLE_CHAR_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 
 #define BLE_QUEUE_SIZE 6
 static char bleQueue[BLE_QUEUE_SIZE][210] = {};
@@ -1310,43 +1352,50 @@ static volatile uint8_t bleHead = 0;
 static volatile uint8_t bleTail = 0;
 
 void saveGlanceToNvs() {
-  if (!storageReady) return;
+  if (!storageReady)
+    return;
   storage.putUChar("gCount", glanceCount);
   storage.putBytes("gCards", glanceCards, sizeof(glanceCards));
 }
 
 void saveDeckToNvs() {
-  if (!storageReady) return;
+  if (!storageReady)
+    return;
   storage.putString("deckTitle", deckTitle);
   storage.putUChar("cardCount", deckCount);
   storage.putBytes("cards", deckCards, sizeof(deckCards));
 }
 
-void processCommandLine(const char* line, bool bad) {
+void processCommandLine(const char *line, bool bad) {
   if (!bad && (strcmp(line, "DIM:ON") == 0 || strcmp(line, "DIM:OFF") == 0)) {
     autoDimEnabled = (strcmp(line, "DIM:ON") == 0);
-    if (storageReady) storage.putBool("autodim", autoDimEnabled);
+    if (storageReady)
+      storage.putBool("autodim", autoDimEnabled);
     wakeDisplay();
     Serial.println("SAVED");
     return;
   }
-  if (!bad && strncmp(line, "HDR:", 4) == 0 && strlen(line + 4) > 0 && strlen(line + 4) < sizeof(pocketHeader)) {
+  if (!bad && strncmp(line, "HDR:", 4) == 0 && strlen(line + 4) > 0 &&
+      strlen(line + 4) < sizeof(pocketHeader)) {
     strncpy(pocketHeader, line + 4, sizeof(pocketHeader) - 1);
     pocketHeader[sizeof(pocketHeader) - 1] = 0;
-    if (storageReady) storage.putString("header", pocketHeader);
+    if (storageReady)
+      storage.putString("header", pocketHeader);
     wakeDisplay();
     Serial.println("SAVED");
     return;
   }
   if (!bad && strncmp(line, "DECK:", 5) == 0) {
-    const char* p = line + 5;
+    const char *p = line + 5;
     char nextTitle[22] = {};
     unsigned tcol = 0;
     while (*p && *p != '|') {
-      if (tcol < 21) nextTitle[tcol++] = *p;
+      if (tcol < 21)
+        nextTitle[tcol++] = *p;
       ++p;
     }
-    if (*p == '|') ++p;
+    if (*p == '|')
+      ++p;
 
     char nextCards[MAX_CARDS][22] = {};
     uint8_t nextCount = 0;
@@ -1384,20 +1433,27 @@ void processCommandLine(const char* line, bool bad) {
     return;
   }
 
-  char next[3][22] = {};
+  char next[MAX_CARDS][22] = {};
   unsigned row = 0, col = 0;
   size_t len = strlen(line);
   for (size_t i = 0; !bad && i < len; ++i) {
     if (line[i] == '|') {
-      if (row >= 2) bad = true;
-      else { ++row; col = 0; }
-    } else if (col >= 21) bad = true;
-    else next[row][col++] = line[i];
+      if (row >= MAX_CARDS - 1)
+        bad = true;
+      else {
+        ++row;
+        col = 0;
+      }
+    } else if (col >= 21)
+      bad = true;
+    else
+      next[row][col++] = line[i];
   }
-  if (!bad && row == 2 && strlen(next[0]) > 0) {
+  if (!bad && strlen(next[0]) > 0) {
     uint8_t cnt = 0;
-    for (int r = 0; r < 3; ++r) {
-      if (strlen(next[r]) > 0) cnt = r + 1;
+    for (int r = 0; r < MAX_CARDS; ++r) {
+      if (strlen(next[r]) > 0)
+        cnt = r + 1;
     }
     glanceCount = cnt;
     memcpy(glanceCards, next, sizeof(glanceCards));
@@ -1408,46 +1464,51 @@ void processCommandLine(const char* line, bool bad) {
     wakeDisplay();
     Serial.println("SAVED");
   } else {
-    Serial.println("ERROR: send 3 ASCII lines (0-21 chars each, card 1 required) separated by |");
+    Serial.println("ERROR: send 1-8 ASCII cards (0-21 chars each, card 1 "
+                   "required) separated by |");
   }
 }
 
 class NoteeBleServerCallbacks : public BLEServerCallbacks {
-  void onDisconnect(BLEServer* pServer) override {
+  void onDisconnect(BLEServer *pServer) override {
     BLEDevice::startAdvertising();
   }
 };
 
 class NoteeBleCharCallbacks : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic* pCharacteristic) override {
+  void onWrite(BLECharacteristic *pCharacteristic) override {
     String val = pCharacteristic->getValue();
-    if (val.length() == 0) return;
+    if (val.length() == 0)
+      return;
     uint8_t nextHead = (bleHead + 1) % BLE_QUEUE_SIZE;
-    if (nextHead == bleTail) return; // queue full
+    if (nextHead == bleTail)
+      return; // queue full
     size_t n = min((size_t)val.length(), (size_t)209);
     size_t j = 0;
     for (size_t i = 0; i < n; ++i) {
       char c = val[i];
-      if (c == '\r' || c == '\n') continue;
-      if (c >= 32 && c <= 126) bleQueue[bleHead][j++] = c;
+      if (c == '\r' || c == '\n')
+        continue;
+      if (c >= 32 && c <= 126)
+        bleQueue[bleHead][j++] = c;
     }
     bleQueue[bleHead][j] = 0;
-    if (j > 0) bleHead = nextHead;
+    if (j > 0)
+      bleHead = nextHead;
   }
 };
 
 void initNoteeBle() {
   BLEDevice::init("Notee Cue");
-  BLEServer* pServer = BLEDevice::createServer();
+  BLEServer *pServer = BLEDevice::createServer();
   pServer->setCallbacks(new NoteeBleServerCallbacks());
-  BLEService* pService = pServer->createService(NOTEE_BLE_SERVICE_UUID);
-  BLECharacteristic* pChar = pService->createCharacteristic(
-    NOTEE_BLE_CHAR_UUID,
-    BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE
-  );
+  BLEService *pService = pServer->createService(NOTEE_BLE_SERVICE_UUID);
+  BLECharacteristic *pChar = pService->createCharacteristic(
+      NOTEE_BLE_CHAR_UUID,
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE);
   pChar->setCallbacks(new NoteeBleCharCallbacks());
   pService->start();
-  BLEAdvertising* pAdvertising = BLEDevice::getAdvertising();
+  BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();
   pAdvertising->addServiceUUID(NOTEE_BLE_SERVICE_UUID);
   pAdvertising->setScanResponse(true);
   BLEDevice::startAdvertising();
@@ -1463,10 +1524,13 @@ void receiveCards() {
   static bool bad = false;
   for (int budget = 220; budget && Serial.available(); --budget) {
     int c = Serial.read();
-    if (c == '\r') continue;
+    if (c == '\r')
+      continue;
     if (c != '\n') {
-      if (c < 32 || c > 126 || len >= sizeof(line)-1) bad = true;
-      else line[len++] = c;
+      if (c < 32 || c > 126 || len >= sizeof(line) - 1)
+        bad = true;
+      else
+        line[len++] = c;
       continue;
     }
     line[len] = 0;
@@ -1476,7 +1540,7 @@ void receiveCards() {
   }
 }
 
-void drawPocketHeaderBar(const char* headerText) {
+void drawPocketHeaderBar(const char *headerText) {
   u8g2.setDrawColor(1);
   u8g2.setFont(u8g2_font_5x7_tr);
   u8g2.drawStr(2, 9, headerText);
@@ -1564,7 +1628,8 @@ void renderDeck() {
 // BOOT SPLASH: NOTEE LOGO ANIMATION
 // ============================================================================
 void playNoteeBootAnimation() {
-  if (!oledReady || !oledResponds()) return;
+  if (!oledReady || !oledResponds())
+    return;
 
   const unsigned long totalMs = 1600;
   unsigned long startMs = millis();
@@ -1572,7 +1637,8 @@ void playNoteeBootAnimation() {
   while (millis() - startMs < totalMs) {
     unsigned long elapsed = millis() - startMs;
     float p = (float)elapsed / (float)totalMs;
-    if (p > 1.0f) p = 1.0f;
+    if (p > 1.0f)
+      p = 1.0f;
 
     u8g2.clearBuffer();
     u8g2.setDrawColor(1);
@@ -1635,11 +1701,12 @@ void setup() {
     strncpy(pocketHeader, savedHdr.c_str(), sizeof(pocketHeader) - 1);
     pocketHeader[sizeof(pocketHeader) - 1] = 0;
     uint8_t savedGCount = storage.getUChar("gCount", 0);
-    if (savedGCount > 0 && savedGCount <= 3 &&
+    if (savedGCount > 0 && savedGCount <= MAX_CARDS &&
         storage.getBytesLength("gCards") == sizeof(glanceCards)) {
       glanceCount = savedGCount;
       storage.getBytes("gCards", glanceCards, sizeof(glanceCards));
-      for (auto &row : glanceCards) row[21] = 0;
+      for (auto &row : glanceCards)
+        row[21] = 0;
     }
     String savedDeck = storage.getString("deckTitle", "");
     strncpy(deckTitle, savedDeck.c_str(), sizeof(deckTitle) - 1);
@@ -1650,7 +1717,8 @@ void setup() {
         storage.getBytesLength("cards") == sizeof(deckCards)) {
       deckCount = savedCount;
       storage.getBytes("cards", deckCards, sizeof(deckCards));
-      for (auto &row : deckCards) row[21] = 0;
+      for (auto &row : deckCards)
+        row[21] = 0;
     }
   }
   pinMode(BTN_PIN, INPUT_PULLUP);
@@ -1692,7 +1760,8 @@ void loop() {
     if (currentMode == MODE_TORCH) {
       torch.applyContrast();
     } else {
-      if (oledReady) u8g2.setContrast(255);
+      if (oledReady)
+        u8g2.setContrast(255);
     }
     if (currentMode == MODE_BREATHE) {
       breathe.phaseStartMs = millis();
@@ -1786,9 +1855,10 @@ void loop() {
     renderModeToast();
     static uint8_t previous[1024];
     static bool first = true;
-    const uint8_t* pixels = u8g2.getBufferPtr();
+    const uint8_t *pixels = u8g2.getBufferPtr();
     if (first || memcmp(previous, pixels, sizeof(previous))) {
-      if (!oledReady) return;
+      if (!oledReady)
+        return;
       if (!oledResponds()) {
         oledReady = false;
         oledRetryAt = millis() + 5000;

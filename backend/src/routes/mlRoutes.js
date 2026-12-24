@@ -95,7 +95,7 @@ function runColabPklInference(payload) {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new ApiError(504, 'ML extraction timed out'));
-    }, 20000);
+    }, 55000);
 
     pending.set(id, { resolve, reject, timer });
     if (!proc.stdin.writable) {
@@ -134,3 +134,12 @@ router.post(
 );
 
 export default router;
+
+// Pre-warm Python ML worker on server startup (skip during unit tests so test runner exits cleanly)
+if (process.env.NODE_ENV !== 'test') {
+  try {
+    ensureWorker();
+  } catch {
+    // Will retry lazily on first /extract request
+  }
+}

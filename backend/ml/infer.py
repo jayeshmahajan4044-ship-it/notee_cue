@@ -89,7 +89,7 @@ def shorten_for_oled(text: str, max_len: int = 21) -> str:
 def extract_pdf_text(pdf_bytes: bytes) -> str:
     pages = []
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-        for page in pdf.pages:
+        for page in pdf.pages[:4]:
             clean_page = page.dedupe_chars(tolerance=1)
             txt = clean_page.extract_text() or ""
             if txt.strip():
