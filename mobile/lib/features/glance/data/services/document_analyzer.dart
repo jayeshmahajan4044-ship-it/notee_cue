@@ -100,7 +100,7 @@ class DocumentAnalyzer {
         parsedDue = DateTime.tryParse(combined) ?? parsedDue;
       }
 
-      if (rawCards.length < 3 || mlTitle.isEmpty) return local;
+      if (rawCards.isEmpty || mlTitle.isEmpty) return local;
 
       final prettyCategory = mlCategory.isEmpty
           ? local.category
@@ -114,7 +114,7 @@ class DocumentAnalyzer {
             mlNotes.isEmpty ? local.suggestedDescription : mlNotes,
         suggestedPriority: mlPriority,
         suggestedDueDate: parsedDue,
-        glanceCards: rawCards.take(3).toList(),
+        glanceCards: rawCards,
         readableTextFound: true,
       );
     } catch (_) {

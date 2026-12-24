@@ -237,12 +237,32 @@ def extract_urgent_action_facts(raw_lines, full_text):
         facts.append(("amount", 82.0, f"Amount: {amt}"))
         cards.append((82.0, shorten_for_oled(amt)))
 
-    # 6. Short PNR / Passcode / SSID (secondary to physical Seat/Time/Location)
+    # 6. Short PNR / Passcode / SSID / Tracking / Roll / Invoice Ref
     pnr_m = re.search(r"\bPNR\s*(?:No\.?|Number)?\s*[:#-]?\s*([A-Z0-9]{4,12})\b", full_text, re.I)
     if pnr_m:
         pnr = f"PNR {pnr_m.group(1).upper()}"
         facts.append(("pnr", 78.0, f"PNR: {pnr_m.group(1).upper()}"))
         cards.append((78.0, shorten_for_oled(pnr)))
+
+    ref_m = re.search(
+        r"\b(?:Invoice\s*(?:No\.?|Number|#)|Order\s*(?:ID|No|#)|Tracking\s*(?:ID|No)?|AWB|Roll\s*(?:No\.?)|Policy\s*(?:No\.?|#)|Meeting\s*ID)\s*[:#-]?\s*([A-Z0-9-]{4,18})\b",
+        full_text,
+        re.I,
+    )
+    if ref_m:
+        val = ref_m.group(1).upper()
+        facts.append(("ref", 84.0, f"Ref: {val}"))
+        cards.append((84.0, shorten_for_oled(f"REF {val}")))
+
+    ssid_m = re.search(r"\b(?:(?:Network\s+)?SSID|Network)\s*[:#-]?\s*([A-Za-z0-9_.-]{3,24})", full_text, re.I)
+    if ssid_m:
+        facts.append(("ssid", 92.0, f"Wi-Fi: {ssid_m.group(1)}"))
+        cards.append((92.0, shorten_for_oled(f"WIFI {ssid_m.group(1)}")))
+
+    pass_m = re.search(r"\b(?:Password|Pass\s*Key|Passcode|PIN)\s*[:#-]\s*(\S{4,24})", full_text, re.I)
+    if pass_m:
+        facts.append(("pass", 90.0, f"Pass: {pass_m.group(1)}"))
+        cards.append((90.0, shorten_for_oled(f"PASS {pass_m.group(1)}")))
 
     return facts, cards
 
@@ -398,24 +418,19 @@ def predict_document(payload: dict) -> dict:
             summary_list.append(ln)
     summary_notes = "\n".join(summary_list[:8]) if summary_list else text[:500]
 
-    # Top 3 most urgent cards for the 128x64 OLED (sorted strictly by user urgency)
+    # All important cards for the 128x64 OLED (up to 8 cards, sorted strictly by user urgency)
     card_candidates = [c for _, c in sorted(urgent_cards, key=lambda x: x[0], reverse=True)]
-    for ln in ordered_important[:5]:
+    for ln in ordered_important[:6]:
         card_candidates.append(shorten_for_oled(ln))
 
     glance_cards = []
     for c in card_candidates:
         if c and c not in glance_cards:
             glance_cards.append(c)
-        if len(glance_cards) == 3:
+        if len(glance_cards) >= 8:
             break
-    for fb in (shorten_for_oled(title), "CHECK NOTEE APP", "NOTEE CUE READY"):
-        if len(glance_cards) == 3:
-            break
-        if fb and fb not in glance_cards:
-            glance_cards.append(fb)
-    while len(glance_cards) < 3:
-        glance_cards.append("CHECK NOTEE APP")
+    if not glance_cards:
+        glance_cards.append(shorten_for_oled(title) or "CHECK NOTEE APP")
 
     due_date, due_time = parse_due_iso("\n".join([txt for _, _, txt in urgent_facts]) or top_text)
     top_score = urgent_facts[0][1] if urgent_facts else (ranked[0][0] if ranked else 0.0)
@@ -426,7 +441,7 @@ def predict_document(payload: dict) -> dict:
         "confidence": round(min(0.99, top_score / 100.0), 3),
         "title": title,
         "summaryNotes": summary_notes,
-        "glanceCards": glance_cards[:3],
+        "glanceCards": glance_cards,
         "details": {
             "entities": ner_entities,
             "rankedItems": [{"score": s, "text": txt} for _, s, txt in urgent_facts]
