@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import env from './config/env.js';
 import apiRoutes from './routes/index.js';
+import mlRoutes from './routes/mlRoutes.js';
 import { apiRateLimiter } from './middleware/rateLimitMiddleware.js';
 import { errorHandler, notFoundHandler } from './middleware/errorMiddleware.js';
 import { stripMongoOperators } from './utils/sanitize.js';
@@ -37,6 +38,8 @@ app.use(
     maxAge: 600,
   })
 );
+
+app.use('/api/v1/ml', apiRateLimiter, express.json({ limit: '6mb' }), mlRoutes);
 
 app.use(express.json({ limit: '16kb' }));
 app.use(express.urlencoded({ extended: false, limit: '16kb' }));
