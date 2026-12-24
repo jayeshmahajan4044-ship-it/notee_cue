@@ -54,6 +54,11 @@ function ensureWorker() {
     }
   });
 
+  let stderrBuf = '';
+  worker.stderr.on('data', (chunk) => {
+    stderrBuf = (stderrBuf + chunk.toString()).slice(-1000);
+  });
+
   const rejectAll = (err) => {
     for (const [id, entry] of pending) {
       clearTimeout(entry.timer);
@@ -63,12 +68,15 @@ function ensureWorker() {
     worker = null;
   };
 
+  worker.stdin.on('error', (err) => {
+    rejectAll(new ApiError(503, `ML worker stdin error (${err.code || err.message}): ${stderrBuf}`));
+  });
   worker.on('error', (err) => {
     rejectAll(new ApiError(503, `Python ML worker unavailable: ${err.message}`));
   });
   worker.on('exit', (code) => {
     if (pending.size > 0) {
-      rejectAll(new ApiError(503, `Python ML worker exited with code ${code}`));
+      rejectAll(new ApiError(503, `Python ML worker exited (${code}): ${stderrBuf}`));
     } else {
       worker = null;
     }
@@ -87,6 +95,12 @@ function runColabPklInference(payload) {
     }, 20000);
 
     pending.set(id, { resolve, reject, timer });
+    if (!proc.stdin.writable) {
+      pending.delete(id);
+      clearTimeout(timer);
+      reject(new ApiError(503, 'ML worker stdin is not writable'));
+      return;
+    }
     proc.stdin.write(`${JSON.stringify({ id, payload })}\n`);
   });
 }
