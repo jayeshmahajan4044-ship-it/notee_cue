@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "postinstall": "node -e \"if(process.platform==='linux'){const{execSync}=require('child_process');try{execSync('python3 -m pip install --no-cache-dir -r ml/requirements.txt || pip3 install --no-cache-dir -r ml/requirements.txt',{stdio:'inherit'})}catch(e){console.warn('Python ML deps install skipped:',e.message)}}\"",
+    "postinstall": "node -e \"if(process.platform==='linux'){const{execSync}=require('child_process');execSync('python3 -m venv ml/.venv && ml/.venv/bin/pip install --no-cache-dir -r ml/requirements.txt || python3 -m pip install --break-system-packages --no-cache-dir -r ml/requirements.txt',{stdio:'inherit'})}\"",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

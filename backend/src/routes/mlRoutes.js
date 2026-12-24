@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +18,9 @@ let reqSeq = 0;
 const pending = new Map();
 
 function getPythonCommand() {
-  return process.platform === 'win32' ? 'python' : 'python3';
+  if (process.platform === 'win32') return 'python';
+  const venvPython = path.resolve(__dirname, '../../ml/.venv/bin/python');
+  return fs.existsSync(venvPython) ? venvPython : 'python3';
 }
 
 function ensureWorker() {
